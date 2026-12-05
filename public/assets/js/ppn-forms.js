@@ -1,0 +1,1036 @@
+/* ========================================================================
+   Private Personal Network - Data-Entry Forms & Modals Controller
+   ======================================================================== */
+
+document.addEventListener('DOMContentLoaded', function () {
+    // -----------------------------------------------------------------
+    // 1. Flatpickr Date & DateTime Pickers
+    // -----------------------------------------------------------------
+    if (typeof flatpickr !== 'undefined') {
+        document.querySelectorAll('.ppn-datepicker').forEach(function (el) {
+            flatpickr(el, {
+                dateFormat: 'Y-m-d',
+                altInput: true,
+                altFormat: 'F j, Y',
+                allowInput: true,
+            });
+        });
+
+        document.querySelectorAll('.ppn-datetimepicker').forEach(function (el) {
+            flatpickr(el, {
+                enableTime: true,
+                dateFormat: 'Y-m-d H:i',
+                altInput: true,
+                altFormat: 'F j, Y h:i K',
+                defaultDate: el.value || new Date(),
+                allowInput: true,
+            });
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // 2. Contact Photo Upload Preview & Remove
+    // -----------------------------------------------------------------
+    const photoInput = document.querySelector('#contact-photo-input');
+    const photoPreview = document.querySelector('#contact-photo-preview');
+    const photoRemove = document.querySelector('#contact-photo-remove');
+
+    if (photoInput && photoPreview) {
+        photoInput.addEventListener('change', function () {
+            const file = photoInput.files && photoInput.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                photoPreview.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    if (photoRemove && photoPreview && photoInput) {
+        photoRemove.addEventListener('click', function () {
+            photoInput.value = '';
+            photoPreview.src = photoPreview.getAttribute('data-default-src') || '';
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // 3. Generic Repeater Controller (Phones, Emails, Addresses, Socials, Custom)
+    // -----------------------------------------------------------------
+    function updateAddressMapPreview(card) {
+        if (!card) return;
+        const link = card.querySelector('[data-map-preview]');
+        if (!link) return;
+        const parts = Array.from(card.querySelectorAll('[data-address-part]'))
+            .map(function (input) { return input.value.trim(); })
+            .filter(Boolean);
+        link.href = 'https://maps.google.com/?q=' + encodeURIComponent(parts.join(', '));
+    }
+
+    document.querySelectorAll('[data-address-card]').forEach(updateAddressMapPreview);
+
+    document.addEventListener('input', function (event) {
+        if (event.target.matches('[data-address-part]')) {
+            updateAddressMapPreview(event.target.closest('[data-address-card]'));
+        }
+    });
+
+    document.addEventListener('click', function (event) {
+        const addBtn = event.target.closest('[data-repeater-add]');
+        if (addBtn) {
+            const key = addBtn.getAttribute('data-repeater-add');
+            const scope = addBtn.closest('form') || document;
+            const container = scope.querySelector('[data-repeater="' + key + '"]');
+            const tpl = scope.querySelector('template[data-repeater-template="' + key + '"]');
+            if (!container || !tpl) return;
+
+            const currentCount = container.querySelectorAll('[data-repeater-item]').length;
+            const storedNext = parseInt(container.dataset.repeaterNextIndex || '', 10);
+            const nextIndex = Number.isNaN(storedNext) ? currentCount : Math.max(storedNext, currentCount);
+            container.dataset.repeaterNextIndex = String(nextIndex + 1);
+
+            const html = tpl.innerHTML.replace(/__INDEX__/g, String(nextIndex));
+            const wrapper = document.createElement('div');
+            wrapper.innerHTML = html.trim();
+            const newNode = wrapper.firstElementChild;
+            if (newNode) {
+                container.appendChild(newNode);
+                const firstInput = newNode.querySelector('input');
+                if (firstInput) firstInput.focus();
+            }
+            return;
+        }
+
+        const removeBtn = event.target.closest('[data-repeater-remove]');
+        if (removeBtn) {
+            const item = removeBtn.closest('[data-repeater-item]');
+            const container = item ? item.parentElement : null;
+            if (!item || !container) return;
+            const minItems = container.getAttribute('data-repeater') === 'wiz_socials' ? 0 : 1;
+            if (container.querySelectorAll('[data-repeater-item]').length > minItems) {
+                item.remove();
+            } else {
+                item.querySelectorAll('input').forEach(function (inp) { inp.value = ''; });
+                updateAddressMapPreview(item);
+            }
+        }
+    });
+
+    // -----------------------------------------------------------------
+    // 4. Interactive Tag Chips (Contact Form)
+    // -----------------------------------------------------------------
+    const tagInput = document.querySelector('#contact-tag-input');
+    const tagAddBtn = document.querySelector('#contact-tag-add-btn');
+    const tagChipsWrap = document.querySelector('#contact-tag-chips');
+
+    function addTagChip(rawValue) {
+        if (!tagChipsWrap) return;
+        const val = (rawValue || '').trim();
+        if (!val) return;
+
+        const existing = Array.from(tagChipsWrap.querySelectorAll('[data-tag-chip]'))
+            .some(function (el) {
+                return (el.getAttribute('data-tag-chip') || '').toLowerCase() === val.toLowerCase();
+            });
+        if (existing) return;
+
+        const chip = document.createElement('span');
+        chip.className = 'ppn-chip active';
+        chip.setAttribute('data-tag-chip', val);
+
+        const label = document.createElement('span');
+        label.textContent = val;
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'ppn-chip-remove text-white';
+        remove.setAttribute('aria-label', 'Remove tag');
+        remove.textContent = '×';
+
+        const hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = 'tags[]';
+        hidden.value = val;
+
+        chip.appendChild(label);
+        chip.appendChild(remove);
+        chip.appendChild(hidden);
+        tagChipsWrap.appendChild(chip);
+    }
+
+    if (tagInput && tagChipsWrap) {
+        tagInput.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' || event.key === ',') {
+                event.preventDefault();
+                addTagChip(tagInput.value.replace(/,$/, ''));
+                tagInput.value = '';
+            }
+        });
+    }
+
+    if (tagAddBtn && tagInput) {
+        tagAddBtn.addEventListener('click', function () {
+            addTagChip(tagInput.value);
+            tagInput.value = '';
+            tagInput.focus();
+        });
+    }
+
+    document.addEventListener('click', function (event) {
+        const suggestion = event.target.closest('[data-tag-suggestion]');
+        if (suggestion) {
+            addTagChip(suggestion.getAttribute('data-tag-suggestion'));
+            return;
+        }
+
+        const removeChipBtn = event.target.closest('.ppn-chip-remove');
+        if (removeChipBtn) {
+            const chip = removeChipBtn.closest('[data-tag-chip]');
+            if (chip) chip.remove();
+        }
+    });
+
+    // -----------------------------------------------------------------
+    // 5. Keep-in-Touch Cadence Toggles (Contact Form)
+    // -----------------------------------------------------------------
+    const cadenceToggle = document.querySelector('#contact-cadence-enabled');
+    const cadenceFields = document.querySelector('#contact-cadence-fields');
+    const cadenceSelect = document.querySelector('#contact-cadence-select');
+    const cadenceCustomWrap = document.querySelector('#contact-cadence-custom-wrap');
+
+    if (cadenceToggle && cadenceFields) {
+        cadenceToggle.addEventListener('change', function () {
+            cadenceFields.hidden = !cadenceToggle.checked;
+        });
+    }
+
+    if (cadenceSelect && cadenceCustomWrap) {
+        cadenceSelect.addEventListener('change', function () {
+            cadenceCustomWrap.hidden = cadenceSelect.value !== 'custom';
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // 6. Drop-Zone File List Previews (Interaction & Import Modals)
+    // -----------------------------------------------------------------
+    function renderDropzoneFiles(dropzone, files) {
+        const listEl = dropzone.parentElement ? dropzone.parentElement.querySelector('[data-dropzone-list]') : null;
+        if (!listEl) return;
+        while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+
+        Array.from(files || []).forEach(function (file) {
+            const pill = document.createElement('span');
+            pill.className = 'ppn-file-pill';
+
+            const icon = document.createElement('i');
+            icon.className = 'bi bi-paperclip text-muted-green';
+
+            const name = document.createElement('span');
+            name.textContent = file.name;
+
+            pill.appendChild(icon);
+            pill.appendChild(name);
+            listEl.appendChild(pill);
+        });
+    }
+
+    document.querySelectorAll('[data-dropzone]').forEach(function (dropzone) {
+        const input = dropzone.querySelector('[data-dropzone-input]');
+        if (!input) return;
+
+        dropzone.addEventListener('click', function () {
+            input.click();
+        });
+
+        input.addEventListener('change', function () {
+            renderDropzoneFiles(dropzone, input.files);
+        });
+
+        dropzone.addEventListener('dragover', function (event) {
+            event.preventDefault();
+            dropzone.classList.add('dragover');
+        });
+
+        dropzone.addEventListener('dragleave', function () {
+            dropzone.classList.remove('dragover');
+        });
+
+        dropzone.addEventListener('drop', function (event) {
+            event.preventDefault();
+            dropzone.classList.remove('dragover');
+            if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+                try {
+                    input.files = event.dataTransfer.files;
+                } catch (e) {
+                    // Fallback if browser blocks programmatic FileList assignment
+                }
+                renderDropzoneFiles(dropzone, event.dataTransfer.files);
+            }
+        });
+    });
+
+    // -----------------------------------------------------------------
+    // 7. Interaction Modal Inline Follow-Up Toggle
+    // -----------------------------------------------------------------
+    const followupSwitch = document.querySelector('#interaction-schedule-followup');
+    const followupFields = document.querySelector('#interaction-followup-fields');
+    if (followupSwitch && followupFields) {
+        followupSwitch.addEventListener('change', function () {
+            followupFields.hidden = !followupSwitch.checked;
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // 8. Check-In / Snooze Modal Mode Switcher
+    // -----------------------------------------------------------------
+    const checkinPanelLog = document.querySelector('#checkin-panel-log');
+    const checkinPanelSnooze = document.querySelector('#checkin-panel-snooze');
+    const snoozeDuration = document.querySelector('#snooze-duration');
+    const snoozeCustomWrap = document.querySelector('#snooze-custom-date-wrap');
+
+    function syncCheckinMode() {
+        const selected = document.querySelector('input[name="mode"][data-checkin-mode]:checked');
+        const mode = selected ? selected.value : 'checkin';
+        if (checkinPanelLog) checkinPanelLog.hidden = mode !== 'checkin';
+        if (checkinPanelSnooze) checkinPanelSnooze.hidden = mode !== 'snooze';
+    }
+
+    document.querySelectorAll('input[name="mode"][data-checkin-mode]').forEach(function (radio) {
+        radio.addEventListener('change', syncCheckinMode);
+    });
+
+    if (snoozeDuration && snoozeCustomWrap) {
+        snoozeDuration.addEventListener('change', function () {
+            snoozeCustomWrap.hidden = snoozeDuration.value !== 'custom';
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // 9. Relationship Modal Live Reciprocal Preview
+    // -----------------------------------------------------------------
+    const relContactA = document.querySelector('#rel-contact-a');
+    const relContactB = document.querySelector('#rel-contact-b');
+    const relType = document.querySelector('#rel-type');
+    const relCustomFields = document.querySelector('#rel-custom-fields');
+    const relCustomForward = document.querySelector('#rel-custom-forward');
+    const relCustomReciprocal = document.querySelector('#rel-custom-reciprocal');
+    const relPreview = document.querySelector('#rel-reciprocal-preview');
+
+    const reciprocalMap = {
+        'Parent': 'Child',
+        'Child': 'Parent',
+        'Sibling': 'Sibling',
+        'Spouse / Partner': 'Spouse / Partner',
+        'Cousin': 'Cousin',
+        'Aunt / Uncle': 'Niece / Nephew',
+        'Niece / Nephew': 'Aunt / Uncle',
+        'Grandparent': 'Grandchild',
+        'Grandchild': 'Grandparent',
+        'In-Law': 'In-Law',
+        'Manager': 'Direct Report',
+        'Direct Report': 'Manager',
+        'Colleague': 'Colleague',
+        'Co-Founder': 'Co-Founder',
+        'Client': 'Vendor',
+        'Vendor': 'Client',
+        'Mentor': 'Mentee',
+        'Mentee': 'Mentor',
+        'Business Partner': 'Business Partner',
+        'Friend': 'Friend',
+        'Close Friend': 'Close Friend',
+        'Roommate': 'Roommate',
+        'Neighbor': 'Neighbor',
+        'Introduced By': 'Referred',
+        'Referred By': 'Referred'
+    };
+
+    function updateRelationshipPreview() {
+        if (!relContactA || !relContactB || !relType || !relPreview) return;
+        const nameA = relContactA.options[relContactA.selectedIndex] ? relContactA.options[relContactA.selectedIndex].text : 'Contact A';
+        const nameB = relContactB.options[relContactB.selectedIndex] ? relContactB.options[relContactB.selectedIndex].text : 'Contact B';
+        const selectedType = relType.value;
+
+        if (relCustomFields) {
+            relCustomFields.hidden = selectedType !== '__custom__';
+        }
+
+        let reciprocalLabel = reciprocalMap[selectedType] || selectedType;
+        if (selectedType === '__custom__') {
+            const customRecip = relCustomReciprocal ? relCustomReciprocal.value.trim() : '';
+            const customFwd = relCustomForward ? relCustomForward.value.trim() : '';
+            reciprocalLabel = customRecip || customFwd || 'Connected Contact';
+        }
+
+        relPreview.textContent = nameB + ' will automatically be linked as the ' + reciprocalLabel + ' of ' + nameA + '.';
+    }
+
+    [relContactA, relContactB, relType].forEach(function (el) {
+        if (el) el.addEventListener('change', updateRelationshipPreview);
+    });
+    [relCustomForward, relCustomReciprocal].forEach(function (el) {
+        if (el) el.addEventListener('input', updateRelationshipPreview);
+    });
+    updateRelationshipPreview();
+
+    // -----------------------------------------------------------------
+    // 10. Generic Create / Edit Modal Prefill Launcher ([data-open-modal])
+    // -----------------------------------------------------------------
+    document.addEventListener('click', function (event) {
+        const trigger = event.target.closest('[data-open-modal]');
+        if (!trigger || typeof bootstrap === 'undefined') return;
+
+        event.preventDefault();
+        const selector = trigger.getAttribute('data-open-modal');
+        const modalEl = document.querySelector(selector);
+        if (!modalEl) return;
+
+        function openTargetModal() {
+            const mode = trigger.getAttribute('data-mode') || 'create';
+            const form = modalEl.querySelector('form');
+            const titleEl = modalEl.querySelector('.modal-title');
+            const submitBtn = modalEl.querySelector('[data-modal-submit]');
+
+            if (form) {
+                form.reset();
+                modalEl.querySelectorAll('[data-dropzone-list]').forEach(function (listEl) {
+                    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+                });
+            }
+
+            if (titleEl) {
+                const targetTitle = mode === 'edit'
+                    ? modalEl.getAttribute('data-edit-title')
+                    : modalEl.getAttribute('data-default-title');
+                if (targetTitle) titleEl.textContent = targetTitle;
+            }
+
+            if (submitBtn) {
+                const targetLabel = mode === 'edit'
+                    ? modalEl.getAttribute('data-edit-submit')
+                    : modalEl.getAttribute('data-default-submit');
+                if (targetLabel) {
+                    while (submitBtn.firstChild) submitBtn.removeChild(submitBtn.firstChild);
+                    const icon = document.createElement('i');
+                    icon.className = 'bi bi-check-lg';
+                    submitBtn.appendChild(icon);
+                    submitBtn.appendChild(document.createTextNode(' ' + targetLabel));
+                }
+            }
+
+            const rawFields = trigger.getAttribute('data-fields');
+            if (rawFields && form) {
+                try {
+                    const fields = JSON.parse(rawFields);
+                    Object.keys(fields).forEach(function (fieldName) {
+                        const value = fields[fieldName];
+                        const matches = form.querySelectorAll('[name="' + fieldName + '"]');
+                        if (!matches.length) return;
+
+                        matches.forEach(function (control) {
+                            if (control.type === 'radio') {
+                                control.checked = String(control.value) === String(value);
+                            } else if (control.type === 'checkbox') {
+                                if (Array.isArray(value)) {
+                                    control.checked = value.map(String).includes(String(control.value));
+                                } else {
+                                    control.checked = Boolean(value);
+                                }
+                            } else {
+                                control.value = value;
+                                if (control._flatpickr) {
+                                    control._flatpickr.setDate(value, true);
+                                }
+                            }
+                            control.dispatchEvent(new Event('change', { bubbles: true }));
+                        });
+                    });
+                } catch (e) {
+                    // Ignore malformed preview JSON
+                }
+            }
+
+            // Sync conditional panels after reset/prefill
+            if (followupSwitch && followupFields) {
+                followupFields.hidden = !followupSwitch.checked;
+            }
+            if (snoozeDuration && snoozeCustomWrap) {
+                snoozeCustomWrap.hidden = snoozeDuration.value !== 'custom';
+            }
+            syncCheckinMode();
+            updateRelationshipPreview();
+
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+
+        // Wait for mobile quick-add sheet to finish hiding before opening target modal
+        const quickAddSheet = trigger.closest('#mobileQuickAddModal');
+        if (quickAddSheet && quickAddSheet.classList.contains('show')) {
+            const sheetInstance = bootstrap.Modal.getInstance(quickAddSheet);
+            if (sheetInstance) {
+                quickAddSheet.addEventListener('hidden.bs.modal', openTargetModal, { once: true });
+                sheetInstance.hide();
+                return;
+            }
+        }
+
+        openTargetModal();
+    });
+
+    // -----------------------------------------------------------------
+    // 11. Contact Query Wizard Modal (#contactWizardModal)
+    // -----------------------------------------------------------------
+    const wizardModal = document.querySelector('#contactWizardModal');
+    if (wizardModal) {
+        const wizardForm = wizardModal.querySelector('#contact-wizard-form');
+        const wizardBody = wizardModal.querySelector('.modal-body');
+        const stepButtons = Array.from(wizardModal.querySelectorAll('[data-wizard-step]'));
+        const stepPanels = Array.from(wizardModal.querySelectorAll('[data-wizard-panel]'));
+        const progressBar = wizardModal.querySelector('#wiz-progress-bar');
+        const stepCounter = wizardModal.querySelector('#wiz-step-counter');
+
+        const btnCancel = wizardModal.querySelector('#wiz-btn-cancel');
+        const btnBack = wizardModal.querySelector('#wiz-btn-back');
+        const btnSaveNow = wizardModal.querySelector('#wiz-btn-save-now');
+        const btnNext = wizardModal.querySelector('#wiz-btn-next');
+        const btnSaveAnother = wizardModal.querySelector('#wiz-btn-save-another');
+        const btnSubmit = wizardModal.querySelector('#wiz-btn-submit');
+
+        const fullNameInput = wizardModal.querySelector('#wiz-full-name');
+        const fullNameError = wizardModal.querySelector('#wiz-full-name-error');
+
+        const wizPhotoInput = wizardModal.querySelector('#wiz-photo-input');
+        const wizPhotoPreview = wizardModal.querySelector('#wiz-photo-preview');
+        const wizPhotoRemove = wizardModal.querySelector('#wiz-photo-remove');
+
+        const toggleAddressBtn = wizardModal.querySelector('#wiz-toggle-address-btn');
+        const addressSection = wizardModal.querySelector('#wiz-address-section');
+
+        const wizTagWidget = wizardModal.querySelector('[data-wiz-tag-widget]');
+        const wizTagInput = wizardModal.querySelector('#wiz-tag-input');
+        const wizTagAddBtn = wizardModal.querySelector('#wiz-tag-add-btn');
+        const wizTagChips = wizardModal.querySelector('#wiz-tag-chips');
+
+        const wizCadenceEnabled = wizardModal.querySelector('#wiz-cadence-enabled');
+        const wizCadenceFields = wizardModal.querySelector('#wiz-cadence-fields');
+        const wizCadenceSelect = wizardModal.querySelector('#wiz-cadence-select');
+        const wizCadenceCustomWrap = wizardModal.querySelector('#wiz-cadence-custom-wrap');
+
+        const reviewSummary = wizardModal.querySelector('#wiz-review-summary');
+
+        const totalSteps = 5;
+        let currentStep = 1;
+        let skipNextReset = false;
+
+        function clearFullNameError() {
+            if (fullNameInput) fullNameInput.classList.remove('is-invalid-custom');
+            if (fullNameError) fullNameError.hidden = true;
+        }
+
+        function validateStep1() {
+            if (!fullNameInput) return true;
+            const val = fullNameInput.value.trim();
+            if (!val) {
+                fullNameInput.classList.add('is-invalid-custom');
+                if (fullNameError) fullNameError.hidden = false;
+                fullNameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                fullNameInput.focus();
+                return false;
+            }
+            clearFullNameError();
+            return true;
+        }
+
+        if (fullNameInput) {
+            fullNameInput.addEventListener('input', function () {
+                if (fullNameInput.value.trim()) {
+                    clearFullNameError();
+                }
+            });
+        }
+
+        function addWizTagChip(rawValue) {
+            if (!wizTagChips) return;
+            const val = (rawValue || '').trim();
+            if (!val) return;
+
+            const exists = Array.from(wizTagChips.querySelectorAll('[data-wiz-tag-chip]'))
+                .some(function (el) {
+                    return (el.getAttribute('data-wiz-tag-chip') || '').toLowerCase() === val.toLowerCase();
+                });
+            if (exists) return;
+
+            const chip = document.createElement('span');
+            chip.className = 'ppn-chip active';
+            chip.setAttribute('data-wiz-tag-chip', val);
+
+            const label = document.createElement('span');
+            label.textContent = val;
+
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'ppn-chip-remove text-white';
+            remove.setAttribute('aria-label', 'Remove tag');
+            remove.textContent = '×';
+
+            const hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = 'tags[]';
+            hidden.value = val;
+
+            chip.appendChild(label);
+            chip.appendChild(remove);
+            chip.appendChild(hidden);
+            wizTagChips.appendChild(chip);
+        }
+
+        if (wizTagInput) {
+            wizTagInput.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.key === ',') {
+                    event.preventDefault();
+                    addWizTagChip(wizTagInput.value.replace(/,$/, ''));
+                    wizTagInput.value = '';
+                }
+            });
+        }
+
+        if (wizTagAddBtn && wizTagInput) {
+            wizTagAddBtn.addEventListener('click', function () {
+                addWizTagChip(wizTagInput.value);
+                wizTagInput.value = '';
+                wizTagInput.focus();
+            });
+        }
+
+        if (wizTagWidget) {
+            wizTagWidget.addEventListener('click', function (event) {
+                const suggestion = event.target.closest('[data-wiz-tag-suggestion]');
+                if (suggestion) {
+                    addWizTagChip(suggestion.getAttribute('data-wiz-tag-suggestion'));
+                    return;
+                }
+
+                const removeBtn = event.target.closest('.ppn-chip-remove');
+                if (removeBtn) {
+                    const chip = removeBtn.closest('[data-wiz-tag-chip]');
+                    if (chip) chip.remove();
+                }
+            });
+        }
+
+        if (wizPhotoInput && wizPhotoPreview) {
+            wizPhotoInput.addEventListener('change', function () {
+                const file = wizPhotoInput.files && wizPhotoInput.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    wizPhotoPreview.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        if (wizPhotoRemove && wizPhotoPreview && wizPhotoInput) {
+            wizPhotoRemove.addEventListener('click', function () {
+                wizPhotoInput.value = '';
+                wizPhotoPreview.src = wizPhotoPreview.getAttribute('data-default-src') || '';
+            });
+        }
+
+        if (toggleAddressBtn && addressSection) {
+            toggleAddressBtn.addEventListener('click', function () {
+                const willShow = addressSection.hidden;
+                addressSection.hidden = !willShow;
+                toggleAddressBtn.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+                toggleAddressBtn.textContent = '';
+                const icon = document.createElement('i');
+                icon.className = willShow ? 'bi bi-chevron-up' : 'bi bi-geo-alt';
+                toggleAddressBtn.appendChild(icon);
+                toggleAddressBtn.appendChild(document.createTextNode(willShow ? ' Hide Physical Address' : ' + Add Physical Address'));
+            });
+        }
+
+        function syncWizCirclePills() {
+            wizardModal.querySelectorAll('.ppn-circle-pill').forEach(function (pill) {
+                const cb = pill.querySelector('input[type="checkbox"]');
+                pill.classList.toggle('is-selected', Boolean(cb && cb.checked));
+            });
+        }
+
+        wizardModal.addEventListener('change', function (event) {
+            if (event.target.matches('.ppn-circle-pill input[type="checkbox"]')) {
+                syncWizCirclePills();
+            }
+        });
+
+        function syncWizCadenceFields() {
+            if (wizCadenceEnabled && wizCadenceFields) {
+                wizCadenceFields.hidden = !wizCadenceEnabled.checked;
+            }
+            if (wizCadenceSelect && wizCadenceCustomWrap) {
+                wizCadenceCustomWrap.hidden = wizCadenceSelect.value !== 'custom';
+            }
+        }
+
+        if (wizCadenceEnabled) {
+            wizCadenceEnabled.addEventListener('change', syncWizCadenceFields);
+        }
+        if (wizCadenceSelect) {
+            wizCadenceSelect.addEventListener('change', syncWizCadenceFields);
+        }
+
+        function createSummarySection(titleText, jumpStep) {
+            const section = document.createElement('div');
+            section.className = 'ppn-wizard-summary-section';
+
+            const header = document.createElement('div');
+            header.className = 'd-flex align-items-center justify-content-between gap-2 mb-2';
+
+            const title = document.createElement('div');
+            title.className = 'fw-bold text-main small text-uppercase';
+            title.textContent = titleText;
+
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'btn-custom btn-custom-light btn-custom-sm';
+            editBtn.setAttribute('data-wizard-jump', String(jumpStep));
+
+            const editIcon = document.createElement('i');
+            editIcon.className = 'bi bi-pencil';
+            editBtn.appendChild(editIcon);
+            editBtn.appendChild(document.createTextNode(' Edit'));
+
+            header.appendChild(title);
+            header.appendChild(editBtn);
+            section.appendChild(header);
+
+            return section;
+        }
+
+        function appendSummaryLine(parent, labelText, valueText) {
+            const row = document.createElement('div');
+            row.className = 'small mb-1';
+
+            const label = document.createElement('span');
+            label.className = 'text-muted-green fw-semibold';
+            label.textContent = labelText + ': ';
+
+            const val = document.createElement('span');
+            val.className = 'text-main';
+            val.textContent = valueText;
+
+            row.appendChild(label);
+            row.appendChild(val);
+            parent.appendChild(row);
+        }
+
+        function renderReviewSummary() {
+            if (!reviewSummary || !wizardForm) return;
+            while (reviewSummary.firstChild) reviewSummary.removeChild(reviewSummary.firstChild);
+
+            const fullName = (wizardForm.querySelector('#wiz-full-name')?.value || '').trim() || 'Unnamed Contact';
+            const nickname = (wizardForm.querySelector('#wiz-nickname')?.value || '').trim();
+            const jobTitle = (wizardForm.querySelector('#wiz-job-title')?.value || '').trim();
+            const company = (wizardForm.querySelector('#wiz-company')?.value || '').trim();
+            const bio = (wizardForm.querySelector('#wiz-bio')?.value || '').trim();
+
+            // 1. Identity Card
+            const identitySection = createSummarySection('Identity', 1);
+            const identityTop = document.createElement('div');
+            identityTop.className = 'd-flex align-items-center gap-3';
+
+            const avatarImg = document.createElement('img');
+            avatarImg.className = 'ppn-wizard-summary-avatar';
+            avatarImg.alt = fullName;
+            avatarImg.src = wizPhotoPreview ? wizPhotoPreview.src : '';
+
+            const identityMeta = document.createElement('div');
+            identityMeta.className = 'min-w-0';
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'fw-bold text-main';
+            nameEl.textContent = nickname ? fullName + ' ("' + nickname + '")' : fullName;
+
+            const roleEl = document.createElement('div');
+            roleEl.className = 'small text-muted-green';
+            const roleParts = [jobTitle, company].filter(Boolean);
+            roleEl.textContent = roleParts.length ? roleParts.join(' · ') : 'No role or company added';
+
+            identityMeta.appendChild(nameEl);
+            identityMeta.appendChild(roleEl);
+            identityTop.appendChild(avatarImg);
+            identityTop.appendChild(identityMeta);
+            identitySection.appendChild(identityTop);
+
+            if (bio) {
+                const bioEl = document.createElement('div');
+                bioEl.className = 'small text-muted-green mt-2';
+                bioEl.textContent = bio;
+                identitySection.appendChild(bioEl);
+            }
+            reviewSummary.appendChild(identitySection);
+
+            // 2. Contact Info
+            const contactSection = createSummarySection('Contact Information', 2);
+            const phones = Array.from(wizardForm.querySelectorAll('[data-repeater="wiz_phones"] [data-repeater-item]'))
+                .map(function (row) {
+                    const type = row.querySelector('select')?.value || 'Mobile';
+                    const num = (row.querySelector('input[type="tel"]')?.value || '').trim();
+                    return num ? type + ': ' + num : '';
+                })
+                .filter(Boolean);
+            const emails = Array.from(wizardForm.querySelectorAll('[data-repeater="wiz_emails"] [data-repeater-item]'))
+                .map(function (row) {
+                    const type = row.querySelector('select')?.value || 'Personal';
+                    const addr = (row.querySelector('input[type="email"]')?.value || '').trim();
+                    return addr ? type + ': ' + addr : '';
+                })
+                .filter(Boolean);
+            const addresses = Array.from(wizardForm.querySelectorAll('[data-repeater="wiz_addresses"] [data-repeater-item]'))
+                .map(function (card) {
+                    const label = card.querySelector('select')?.value || 'Home';
+                    const parts = Array.from(card.querySelectorAll('[data-address-part]'))
+                        .map(function (inp) { return inp.value.trim(); })
+                        .filter(Boolean);
+                    return parts.length ? label + ': ' + parts.join(', ') : '';
+                })
+                .filter(Boolean);
+
+            if (!phones.length && !emails.length && !addresses.length) {
+                const emptyContact = document.createElement('div');
+                emptyContact.className = 'small text-muted-green';
+                emptyContact.textContent = 'No phone, email, or physical address added yet.';
+                contactSection.appendChild(emptyContact);
+            } else {
+                if (phones.length) appendSummaryLine(contactSection, 'Phones', phones.join(' · '));
+                if (emails.length) appendSummaryLine(contactSection, 'Emails', emails.join(' · '));
+                if (addresses.length) appendSummaryLine(contactSection, 'Addresses', addresses.join(' | '));
+            }
+            reviewSummary.appendChild(contactSection);
+
+            // 3. Circles, Tags & Cadence
+            const circleSection = createSummarySection('Circles, Tags & Cadence', 3);
+            const circles = Array.from(wizardForm.querySelectorAll('input[name="circles[]"]:checked'))
+                .map(function (cb) { return cb.value; });
+            const tags = Array.from(wizardForm.querySelectorAll('#wiz-tag-chips input[name="tags[]"]'))
+                .map(function (inp) { return inp.value; });
+
+            let cadenceSummary = 'Disabled';
+            if (wizCadenceEnabled && wizCadenceEnabled.checked) {
+                const selVal = wizCadenceSelect ? wizCadenceSelect.value : 'circle_default';
+                if (selVal === 'circle_default') {
+                    cadenceSummary = 'Primary circle default';
+                } else if (selVal === 'custom') {
+                    const customDays = (wizardForm.querySelector('#wiz-cadence-custom-days')?.value || '').trim();
+                    cadenceSummary = customDays ? 'Every ' + customDays + ' days' : 'Custom interval';
+                } else {
+                    cadenceSummary = 'Every ' + selVal + ' days';
+                }
+            }
+
+            appendSummaryLine(circleSection, 'Circles', circles.length ? circles.join(', ') : 'None selected');
+            appendSummaryLine(circleSection, 'Tags', tags.length ? tags.join(', ') : 'None');
+            appendSummaryLine(circleSection, 'Keep in Touch', cadenceSummary);
+            reviewSummary.appendChild(circleSection);
+
+            // 4. Dates, Socials & Custom Attributes
+            const detailsSection = createSummarySection('Dates, Socials & Details', 4);
+            const birthday = (wizardForm.querySelector('#wiz-birthday')?.value || '').trim();
+            const anniversary = (wizardForm.querySelector('#wiz-anniversary')?.value || '').trim();
+            const socialItems = [];
+            const socialNames = {
+                linkedin: 'LinkedIn',
+                instagram: 'Instagram',
+                x: 'X',
+                website: 'Website'
+            };
+            Object.keys(socialNames).forEach(function (key) {
+                const val = (wizardForm.querySelector('[name="socials[' + key + ']"]')?.value || '').trim();
+                if (val) socialItems.push(socialNames[key] + ': ' + val);
+            });
+            wizardForm.querySelectorAll('[data-repeater="wiz_socials"] [data-repeater-item]').forEach(function (row) {
+                const inputs = row.querySelectorAll('input');
+                const platform = (inputs[0]?.value || '').trim() || 'Other';
+                const url = (inputs[1]?.value || '').trim();
+                if (url) socialItems.push(platform + ': ' + url);
+            });
+
+            const customAttrs = Array.from(wizardForm.querySelectorAll('[data-repeater="wiz_custom_attributes"] [data-repeater-item]'))
+                .map(function (row) {
+                    const inputs = row.querySelectorAll('input');
+                    const k = (inputs[0]?.value || '').trim();
+                    const v = (inputs[1]?.value || '').trim();
+                    return (k && v) ? k + ': ' + v : (k || v);
+                })
+                .filter(Boolean);
+
+            if (!birthday && !anniversary && !socialItems.length && !customAttrs.length) {
+                const emptyDetails = document.createElement('div');
+                emptyDetails.className = 'small text-muted-green';
+                emptyDetails.textContent = 'No extra dates, social links, or custom attributes added.';
+                detailsSection.appendChild(emptyDetails);
+            } else {
+                if (birthday) appendSummaryLine(detailsSection, 'Birthday', birthday);
+                if (anniversary) appendSummaryLine(detailsSection, 'Anniversary', anniversary);
+                if (socialItems.length) appendSummaryLine(detailsSection, 'Socials', socialItems.join(' · '));
+                if (customAttrs.length) appendSummaryLine(detailsSection, 'Custom Fields', customAttrs.join(' · '));
+            }
+            reviewSummary.appendChild(detailsSection);
+        }
+
+        function goToStep(targetStep) {
+            const step = Math.max(1, Math.min(totalSteps, Number(targetStep) || 1));
+            if (step > 1 && !validateStep1()) {
+                return false;
+            }
+
+            currentStep = step;
+
+            stepPanels.forEach(function (panel) {
+                const panelNum = Number(panel.getAttribute('data-wizard-panel'));
+                panel.hidden = panelNum !== currentStep;
+            });
+
+            stepButtons.forEach(function (btn) {
+                const btnNum = Number(btn.getAttribute('data-wizard-step'));
+                btn.classList.toggle('active', btnNum === currentStep);
+                btn.classList.toggle('done', btnNum < currentStep);
+                if (btnNum === currentStep) {
+                    btn.setAttribute('aria-current', 'step');
+                } else {
+                    btn.removeAttribute('aria-current');
+                }
+            });
+
+            if (progressBar) {
+                progressBar.style.width = String((currentStep / totalSteps) * 100) + '%';
+            }
+            if (stepCounter) {
+                stepCounter.textContent = 'Step ' + currentStep + ' of ' + totalSteps;
+            }
+
+            if (btnCancel) btnCancel.hidden = currentStep !== 1;
+            if (btnBack) btnBack.hidden = currentStep === 1;
+            if (btnSaveNow) btnSaveNow.hidden = currentStep === 1 || currentStep === totalSteps;
+            if (btnNext) btnNext.hidden = currentStep === totalSteps;
+            if (btnSaveAnother) btnSaveAnother.hidden = currentStep !== totalSteps;
+            if (btnSubmit) btnSubmit.hidden = currentStep !== totalSteps;
+
+            if (currentStep === totalSteps) {
+                renderReviewSummary();
+            }
+
+            if (wizardBody) {
+                wizardBody.scrollTop = 0;
+            }
+            return true;
+        }
+
+        function trimRepeaterToSingleRow(key, minRows) {
+            const container = wizardModal.querySelector('[data-repeater="' + key + '"]');
+            if (!container) return;
+            const items = Array.from(container.querySelectorAll('[data-repeater-item]'));
+            items.forEach(function (item, idx) {
+                if (idx >= minRows) {
+                    item.remove();
+                } else {
+                    item.querySelectorAll('input').forEach(function (inp) { inp.value = ''; });
+                    updateAddressMapPreview(item);
+                }
+            });
+            container.dataset.repeaterNextIndex = String(minRows);
+        }
+
+        function resetWizard() {
+            if (wizardForm) wizardForm.reset();
+            clearFullNameError();
+
+            if (wizPhotoPreview) {
+                wizPhotoPreview.src = wizPhotoPreview.getAttribute('data-default-src') || '';
+            }
+            if (wizPhotoInput) {
+                wizPhotoInput.value = '';
+            }
+
+            trimRepeaterToSingleRow('wiz_phones', 1);
+            trimRepeaterToSingleRow('wiz_emails', 1);
+            trimRepeaterToSingleRow('wiz_addresses', 1);
+            trimRepeaterToSingleRow('wiz_socials', 0);
+            trimRepeaterToSingleRow('wiz_custom_attributes', 1);
+
+            if (wizTagChips) {
+                while (wizTagChips.firstChild) wizTagChips.removeChild(wizTagChips.firstChild);
+            }
+
+            if (addressSection && toggleAddressBtn) {
+                addressSection.hidden = true;
+                toggleAddressBtn.setAttribute('aria-expanded', 'false');
+                toggleAddressBtn.textContent = '';
+                const icon = document.createElement('i');
+                icon.className = 'bi bi-geo-alt';
+                toggleAddressBtn.appendChild(icon);
+                toggleAddressBtn.appendChild(document.createTextNode(' + Add Physical Address'));
+            }
+
+            wizardModal.querySelectorAll('.ppn-datepicker').forEach(function (el) {
+                if (el._flatpickr) el._flatpickr.clear();
+            });
+
+            syncWizCirclePills();
+            syncWizCadenceFields();
+            goToStep(1);
+        }
+
+        stepButtons.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                goToStep(btn.getAttribute('data-wizard-step'));
+            });
+        });
+
+        if (btnNext) {
+            btnNext.addEventListener('click', function () {
+                goToStep(currentStep + 1);
+            });
+        }
+
+        if (btnBack) {
+            btnBack.addEventListener('click', function () {
+                goToStep(currentStep - 1);
+            });
+        }
+
+        wizardModal.addEventListener('click', function (event) {
+            const jumpBtn = event.target.closest('[data-wizard-jump]');
+            if (!jumpBtn) return;
+            goToStep(jumpBtn.getAttribute('data-wizard-jump'));
+        });
+
+        if (wizardForm) {
+            wizardForm.addEventListener('submit', function (event) {
+                if (!validateStep1()) {
+                    event.preventDefault();
+                    goToStep(1);
+                }
+            });
+        }
+
+        wizardModal.addEventListener('show.bs.modal', function () {
+            if (skipNextReset) {
+                skipNextReset = false;
+                return;
+            }
+            resetWizard();
+        });
+
+        wizardModal.addEventListener('shown.bs.modal', function () {
+            if (currentStep === 1 && fullNameInput) {
+                fullNameInput.focus();
+            }
+        });
+
+        if (wizardModal.getAttribute('data-open-on-load') === '1' && typeof bootstrap !== 'undefined') {
+            skipNextReset = true;
+            resetWizard();
+            bootstrap.Modal.getOrCreateInstance(wizardModal).show();
+        }
+    }
+});
