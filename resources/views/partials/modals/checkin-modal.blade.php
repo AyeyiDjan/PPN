@@ -1,7 +1,3 @@
-@php
-  $contactsList = $ppn['contacts'] ?? [];
-@endphp
-
 <!-- START: Check-In / Snooze Modal -->
 <div class="modal fade ppn-modal" id="checkinModal" tabindex="-1" aria-labelledby="checkinModalTitle"
   aria-hidden="true" data-default-title="Keep-in-Touch Check-In" data-edit-title="Snooze Check-In"
@@ -27,10 +23,8 @@
       <div class="modal-body">
         <div class="mb-3">
           <label for="checkin-contact" class="form-label-custom">Contact <span class="text-danger">*</span></label>
-          <select id="checkin-contact" name="contact_id" class="form-select-custom" required>
-            @foreach ($contactsList as $idx => $person)
-              <option value="{{ $person['id'] }}" @selected($idx === 1)>{{ $person['name'] }} ({{ $person['circle'] }})</option>
-            @endforeach
+          <select id="checkin-contact" name="contact_id" class="form-select-custom" data-searchable-select data-search-placeholder="Search contacts..." required>
+            <option value="" disabled selected>Loading contacts...</option>
           </select>
         </div>
 

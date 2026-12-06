@@ -92,7 +92,7 @@ class StoreContactRequest extends FormRequest
             'socials' => $socialRules,
             'extra_socials' => ['sometimes', 'nullable', 'array'],
             'extra_socials.*.platform' => ['nullable', 'string', 'max:50'],
-            'extra_socials.*.url' => ['nullable', 'string', 'max:500'],
+            'extra_socials.*.url' => ['nullable', 'string', 'max:500', 'not_regex:/^\s*(javascript|data|vbscript):/i'],
 
             'custom_attributes' => ['sometimes', 'nullable', 'array'],
             'custom_attributes.*.name' => ['nullable', 'string', 'max:100'],
@@ -109,9 +109,9 @@ class StoreContactRequest extends FormRequest
 
         if (is_array($socials) && array_is_list($socials)) {
             $rules['socials.*.platform'] = ['nullable', 'string', 'max:50'];
-            $rules['socials.*.url'] = ['nullable', 'string', 'max:500'];
+            $rules['socials.*.url'] = ['nullable', 'string', 'max:500', 'not_regex:/^\s*(javascript|data|vbscript):/i'];
         } elseif (is_array($socials)) {
-            $rules['socials.*'] = ['nullable', 'string', 'max:500'];
+            $rules['socials.*'] = ['nullable', 'string', 'max:500', 'not_regex:/^\s*(javascript|data|vbscript):/i'];
         }
 
         return $rules;

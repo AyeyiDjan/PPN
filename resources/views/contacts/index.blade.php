@@ -9,6 +9,16 @@
             . '<i class="bi bi-person-plus-fill"></i> New Contact</button>'
             . '<button type="button" class="btn-custom btn-custom-light" data-open-modal="#importContactsModal">'
             . '<i class="bi bi-file-earmark-arrow-up"></i> Import</button>'
+            . '<div class="dropdown">'
+            . '<button type="button" id="contacts-export-btn" class="btn-custom btn-custom-light dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">'
+            . '<i class="bi bi-file-earmark-arrow-down"></i> Export</button>'
+            . '<ul class="dropdown-menu dropdown-menu-end shadow-sm border-light">'
+            . '<li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-export-contacts="csv">'
+            . '<i class="bi bi-filetype-csv text-forest"></i> Export as CSV (.csv)</button></li>'
+            . '<li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-export-contacts="vcf">'
+            . '<i class="bi bi-person-vcard text-forest"></i> Export as vCard (.vcf)</button></li>'
+            . '</ul>'
+            . '</div>'
             . '</div>';
     @endphp
 
@@ -24,9 +34,11 @@
 
     <div id="contacts-page"
          data-contacts-endpoint="/api/v1/contacts"
+         data-export-endpoint="/api/v1/contacts/export"
          data-circles-endpoint="/api/v1/circles"
          data-tags-endpoint="/api/v1/tags"
-         data-default-avatar="{{ asset('assets/images/default-avatar.svg') }}">
+         data-default-avatar="{{ asset('assets/images/default-avatar.svg') }}"
+         data-default-per-page="9">
 
         <div id="contacts-page-alert" class="alert d-none mb-4" role="alert"></div>
 
@@ -77,6 +89,6 @@
         </div>
 
         <!-- Pagination -->
-        <div id="contacts-pagination" class="d-flex justify-content-between align-items-center mt-4 d-none"></div>
+        <div id="contacts-pagination" class="card border-light shadow-sm mt-4 d-none" aria-label="Contacts pagination container"></div>
     </div>
 @endsection

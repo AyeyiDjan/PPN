@@ -5,6 +5,7 @@ use App\Http\Middleware\EnsureApiAuthenticated;
 use App\Http\Middleware\EnsureWebAuthenticated;
 use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\RedirectIfWebAuthenticated;
+use App\Http\Middleware\SecurityHeaders;
 use App\Models\ApiToken;
 use App\Support\ApiResponse;
 use Illuminate\Auth\AuthenticationException;
@@ -14,6 +15,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -26,7 +28,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(BlockSearchIndexing::class);
-        $middleware->encryptCookies(except: [ApiToken::COOKIE_NAME]);
+        $middleware->append(SecurityHeaders::class);
+        $middleware->encryptCookies(except: [ApiToken::COOKIE_NAME, ApiToken::CSRF_COOKIE_NAME]);
         $middleware->api(prepend: [ForceJsonResponse::class]);
         $middleware->alias([
             'auth.api' => EnsureApiAuthenticated::class,
@@ -70,6 +73,17 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (MethodNotAllowedHttpException $e, Request $request) {
             if ($request->is('api/*')) {
                 return ApiResponse::error('HTTP method not allowed for this endpoint.', 405, 'METHOD_NOT_ALLOWED');
+            }
+
+            return null;
+        });
+
+        $exceptions->render(function (HttpExceptionInterface $e, Request $request) {
+            if ($request->is('api/*')) {
+                $status = $e->getStatusCode();
+                $code = $status === 403 ? 'FORBIDDEN' : 'HTTP_ERROR';
+
+                return ApiResponse::error($e->getMessage() ?: 'Request failed.', $status, $code);
             }
 
             return null;

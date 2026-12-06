@@ -19,7 +19,8 @@ class EnsureWebAuthenticated
         if ($apiToken === null) {
             return redirect()
                 ->route('login')
-                ->withCookie(ApiToken::forgetAuthCookie());
+                ->withCookie(ApiToken::forgetAuthCookie())
+                ->withCookie(ApiToken::forgetCsrfCookie());
         }
 
         if ($apiToken->is_locked && $mode !== 'allow-locked') {
@@ -37,6 +38,12 @@ class EnsureWebAuthenticated
 
         $response = $next($request);
         $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+
+        $expectedCsrf = ApiToken::csrfTokenFor($rawToken);
+        $currentCsrf = (string) $request->cookie(ApiToken::CSRF_COOKIE_NAME, '');
+        if ($currentCsrf === '' || ! hash_equals($expectedCsrf, $currentCsrf)) {
+            $response->headers->setCookie(ApiToken::makeCsrfCookie($rawToken, (bool) $apiToken->remember));
+        }
 
         return $response;
     }

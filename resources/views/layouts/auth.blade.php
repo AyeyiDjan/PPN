@@ -27,8 +27,9 @@
 
     @yield('content')
 
-    <!-- Local Bootstrap bundle -->
+    <!-- Local Bootstrap bundle & API client -->
     <script src="{{ asset('assets/libs/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+    <script src="{{ asset('assets/js/ppn-api-client.js') }}?v={{ filemtime(public_path('assets/js/ppn-api-client.js')) }}"></script>
 
     @stack('scripts')
 </body>

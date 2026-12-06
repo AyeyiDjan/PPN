@@ -36,7 +36,10 @@ document.addEventListener('DOMContentLoaded', function () {
     function showAlert(el, message, type) {
         if (!el) return;
         const marginClass = el.id && el.id.indexOf('wiz-') === 0 ? 'mt-3 mb-0 ' : 'mb-3 ';
-        el.className = 'alert ' + marginClass + (type === 'danger' ? 'alert-danger' : 'alert-success');
+        const variantClass = type === 'danger'
+            ? 'alert-danger'
+            : (type === 'warning' ? 'alert-warning' : 'alert-success');
+        el.className = 'alert ' + marginClass + variantClass;
         el.textContent = message;
         el.classList.remove('d-none');
     }
@@ -262,7 +265,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function populateFilterSelect(selectEl, items, defaultLabel) {
         if (!selectEl) return;
-        const currentValue = selectEl.value;
+        const pendingValue = selectEl.dataset.pendingValue || '';
+        const currentValue = selectEl.value || pendingValue;
         while (selectEl.firstChild) selectEl.removeChild(selectEl.firstChild);
 
         const defaultOpt = document.createElement('option');
@@ -277,7 +281,12 @@ document.addEventListener('DOMContentLoaded', function () {
             selectEl.appendChild(opt);
         });
 
-        selectEl.value = currentValue;
+        if (currentValue && Array.from(selectEl.options).some(function (opt) { return opt.value === currentValue; })) {
+            selectEl.value = currentValue;
+        } else {
+            selectEl.value = '';
+        }
+        delete selectEl.dataset.pendingValue;
     }
 
     async function refreshWizardCircles() {
@@ -1255,7 +1264,500 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // -----------------------------------------------------------------
-    // 5. Live /contacts Directory Listing & Filtering
+    // 5. Import Contacts Modal (Live Template Download & Batch Import)
+    // -----------------------------------------------------------------
+    const importModalEl = document.getElementById('importContactsModal');
+    const importForm = document.getElementById('import-contacts-form');
+
+    if (importModalEl && importForm) {
+        const importAlertEl = document.getElementById('import-api-alert');
+        const importResultsEl = document.getElementById('import-results-panel');
+        const importLoadingEl = document.getElementById('import-loading-panel');
+        const importProgressTextEl = document.getElementById('import-progress-text');
+        const importProgressPercentEl = document.getElementById('import-progress-percent');
+        const importProgressBarEl = document.getElementById('import-progress-bar');
+        const importProgressSubEl = document.getElementById('import-progress-sub');
+        const importCancelBtn = document.getElementById('import-cancel-btn');
+        const importFileInput = document.getElementById('import-file-input');
+        const importDropzone = importForm.querySelector('[data-dropzone]');
+        const importDropzoneList = importForm.querySelector('[data-dropzone-list]');
+        const importDefaultCircleEl = document.getElementById('import-default-circle');
+        const importDefaultTagEl = document.getElementById('import-default-tag');
+        const importSubmitBtn = document.getElementById('import-submit-btn');
+        const downloadXlsxBtn = document.getElementById('import-download-xlsx');
+        const downloadCsvBtn = document.getElementById('import-download-csv');
+
+        let selectedImportFile = null;
+        let isImporting = false;
+        let activeBatchId = null;
+        let activeAbortController = null;
+        let cancelRequested = false;
+
+        async function refreshImportOptions() {
+            const [circles, tags] = await Promise.all([fetchCircles(), fetchTags()]);
+            populateFilterSelect(importDefaultCircleEl, circles, 'None (use file values only)');
+            populateFilterSelect(importDefaultTagEl, tags, 'None (use file values only)');
+        }
+
+        function chooseChunkSize(total) {
+            if (total <= 20) return 1;
+            if (total <= 80) return 3;
+            if (total <= 250) return 8;
+            return 25;
+        }
+
+        function updateImportProgress(processed, total, stats, customLabel) {
+            const safeTotal = total > 0 ? total : 0;
+            const safeProcessed = Math.min(Math.max(0, processed), safeTotal);
+            const pct = safeTotal > 0 ? Math.min(100, Math.round((safeProcessed / safeTotal) * 100)) : 0;
+
+            if (importProgressTextEl) {
+                importProgressTextEl.textContent = customLabel
+                    || ('Uploading ' + safeProcessed + ' / ' + safeTotal + ' ' + (safeTotal === 1 ? 'contact' : 'contacts') + '...');
+            }
+            if (importProgressPercentEl) {
+                importProgressPercentEl.textContent = pct + '%';
+            }
+            if (importProgressBarEl) {
+                importProgressBarEl.style.width = pct + '%';
+                importProgressBarEl.setAttribute('aria-valuenow', String(pct));
+            }
+            if (importProgressSubEl) {
+                if (!stats) {
+                    importProgressSubEl.textContent = '';
+                } else {
+                    const parts = [];
+                    if (stats.imported_count > 0) parts.push(stats.imported_count + ' imported');
+                    if (stats.updated_count > 0) parts.push(stats.updated_count + ' updated');
+                    if (stats.skipped_count > 0) parts.push(stats.skipped_count + ' skipped');
+                    if (stats.failed_count > 0) parts.push(stats.failed_count + ' failed');
+                    importProgressSubEl.textContent = parts.join(' • ');
+                }
+            }
+        }
+
+        function setImportLoading(loading, originalNodes) {
+            if (importLoadingEl) {
+                importLoadingEl.classList.toggle('d-none', !loading);
+            }
+            if (importCancelBtn) {
+                importCancelBtn.disabled = !loading;
+                importCancelBtn.textContent = '';
+                const cancelIcon = document.createElement('i');
+                cancelIcon.className = 'bi bi-x-circle';
+                importCancelBtn.appendChild(cancelIcon);
+                importCancelBtn.appendChild(document.createTextNode(' Cancel'));
+            }
+            if (!importSubmitBtn) return;
+
+            if (loading) {
+                while (importSubmitBtn.firstChild) importSubmitBtn.removeChild(importSubmitBtn.firstChild);
+                const spinner = document.createElement('span');
+                spinner.className = 'spinner-border spinner-border-sm me-1';
+                spinner.setAttribute('role', 'status');
+                spinner.setAttribute('aria-hidden', 'true');
+                importSubmitBtn.appendChild(spinner);
+                importSubmitBtn.appendChild(document.createTextNode(' Importing...'));
+                importSubmitBtn.disabled = true;
+            } else {
+                if (originalNodes) {
+                    while (importSubmitBtn.firstChild) importSubmitBtn.removeChild(importSubmitBtn.firstChild);
+                    originalNodes.forEach(function (node) { importSubmitBtn.appendChild(node); });
+                }
+                importSubmitBtn.disabled = false;
+            }
+        }
+
+        async function cancelBatchOnServer(batchId) {
+            if (!batchId) return;
+            const batchBase = importForm.dataset.batchEndpoint || '/api/v1/contacts/import/batches';
+            try {
+                await fetch(batchBase + '/' + encodeURIComponent(batchId), {
+                    method: 'DELETE',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json' },
+                });
+            } catch (err) {
+                // Best-effort cleanup
+            }
+        }
+
+        function requestImportCancel() {
+            if (!isImporting || cancelRequested) return;
+            cancelRequested = true;
+            if (importCancelBtn) {
+                importCancelBtn.disabled = true;
+                importCancelBtn.textContent = 'Cancelling...';
+            }
+            if (activeAbortController) {
+                activeAbortController.abort();
+            }
+        }
+
+        if (importCancelBtn) {
+            importCancelBtn.addEventListener('click', requestImportCancel);
+        }
+
+        function resetImportResults() {
+            hideAlert(importAlertEl);
+            if (importLoadingEl) {
+                importLoadingEl.classList.add('d-none');
+            }
+            if (importResultsEl) {
+                while (importResultsEl.firstChild) importResultsEl.removeChild(importResultsEl.firstChild);
+                importResultsEl.classList.add('d-none');
+            }
+        }
+
+        function renderImportResults(data) {
+            if (!importResultsEl || !data) return;
+            while (importResultsEl.firstChild) importResultsEl.removeChild(importResultsEl.firstChild);
+
+            const summary = document.createElement('div');
+            summary.className = 'ppn-import-summary';
+
+            const stats = [
+                { label: (data.imported_count || 0) + ' imported', cls: 'success', show: (data.imported_count || 0) > 0 },
+                { label: (data.updated_count || 0) + ' updated', cls: 'success', show: (data.updated_count || 0) > 0 },
+                { label: (data.skipped_count || 0) + ' skipped', cls: 'warning', show: (data.skipped_count || 0) > 0 },
+                { label: (data.failed_count || 0) + ' failed', cls: 'danger', show: (data.failed_count || 0) > 0 },
+            ];
+
+            stats.forEach(function (st) {
+                if (!st.show) return;
+                const badge = document.createElement('span');
+                badge.className = 'badge-table ' + st.cls;
+                badge.textContent = st.label;
+                summary.appendChild(badge);
+            });
+
+            if (summary.childNodes.length > 0) {
+                importResultsEl.appendChild(summary);
+            }
+
+            if (Array.isArray(data.errors) && data.errors.length > 0) {
+                const box = document.createElement('div');
+                box.className = 'ppn-import-error-list';
+
+                const heading = document.createElement('div');
+                heading.className = 'fw-semibold text-danger mb-1';
+                heading.textContent = 'Row issues (' + data.errors.length + '):';
+                box.appendChild(heading);
+
+                const list = document.createElement('ul');
+                data.errors.forEach(function (errItem) {
+                    const li = document.createElement('li');
+                    li.textContent = errItem && errItem.message ? errItem.message : 'Invalid row.';
+                    list.appendChild(li);
+                });
+                box.appendChild(list);
+                importResultsEl.appendChild(box);
+            }
+
+            if (importResultsEl.childNodes.length > 0) {
+                importResultsEl.classList.remove('d-none');
+            }
+        }
+
+        async function downloadTemplateFile(btn) {
+            if (!btn) return;
+            const url = btn.getAttribute('data-template-url');
+            if (!url) return;
+
+            const originalNodes = Array.from(btn.childNodes).map(function (node) { return node.cloneNode(true); });
+            btn.disabled = true;
+            btn.textContent = 'Preparing...';
+            hideAlert(importAlertEl);
+
+            try {
+                const response = await fetch(url, {
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/octet-stream, text/csv, application/json' },
+                });
+                if (handleAuthRedirect(response.status)) return;
+
+                if (!response.ok) {
+                    const errPayload = await response.json().catch(function () { return null; });
+                    showAlert(importAlertEl, extractApiError(errPayload, 'Unable to download import template.'), 'danger');
+                    return;
+                }
+
+                const blob = await response.blob();
+                const disposition = response.headers.get('Content-Disposition') || '';
+                const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
+                const filename = filenameMatch && filenameMatch[1]
+                    ? filenameMatch[1]
+                    : (url.indexOf('format=csv') !== -1 ? 'ppn-contacts-template.csv' : 'ppn-contacts-template.xlsx');
+
+                const blobUrl = window.URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = blobUrl;
+                link.download = filename;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(function () {
+                    window.URL.revokeObjectURL(blobUrl);
+                }, 1000);
+            } catch (err) {
+                showAlert(importAlertEl, 'Network error while downloading the template.', 'danger');
+            } finally {
+                while (btn.firstChild) btn.removeChild(btn.firstChild);
+                originalNodes.forEach(function (node) { btn.appendChild(node); });
+                btn.disabled = false;
+            }
+        }
+
+        if (downloadXlsxBtn) {
+            downloadXlsxBtn.addEventListener('click', function () {
+                downloadTemplateFile(downloadXlsxBtn);
+            });
+        }
+        if (downloadCsvBtn) {
+            downloadCsvBtn.addEventListener('click', function () {
+                downloadTemplateFile(downloadCsvBtn);
+            });
+        }
+
+        if (importFileInput) {
+            importFileInput.addEventListener('change', function () {
+                selectedImportFile = importFileInput.files && importFileInput.files[0]
+                    ? importFileInput.files[0]
+                    : null;
+                resetImportResults();
+            });
+        }
+
+        if (importDropzone) {
+            importDropzone.addEventListener('drop', function (event) {
+                if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+                    selectedImportFile = event.dataTransfer.files[0];
+                    resetImportResults();
+                }
+            });
+        }
+
+        importModalEl.addEventListener('hide.bs.modal', function () {
+            if (isImporting) {
+                requestImportCancel();
+            }
+        });
+
+        importModalEl.addEventListener('show.bs.modal', function () {
+            selectedImportFile = null;
+            if (importFileInput) importFileInput.value = '';
+            if (importDropzoneList) {
+                while (importDropzoneList.firstChild) importDropzoneList.removeChild(importDropzoneList.firstChild);
+            }
+            resetImportResults();
+            refreshImportOptions();
+        });
+
+        document.addEventListener('ppn:circles-updated', refreshImportOptions);
+        document.addEventListener('ppn:tags-updated', refreshImportOptions);
+
+        importForm.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            if (isImporting) return;
+
+            resetImportResults();
+
+            const file = (importFileInput && importFileInput.files && importFileInput.files[0]) || selectedImportFile;
+            if (!file) {
+                showAlert(importAlertEl, 'Please choose a completed .xlsx, .csv, or .vcf file first.', 'danger');
+                return;
+            }
+
+            isImporting = true;
+            cancelRequested = false;
+            activeBatchId = null;
+
+            const originalNodes = importSubmitBtn
+                ? Array.from(importSubmitBtn.childNodes).map(function (node) { return node.cloneNode(true); })
+                : null;
+            setImportLoading(true, originalNodes);
+            updateImportProgress(0, 0, null, 'Uploading and reading file...');
+
+            const aggregate = {
+                imported_count: 0,
+                updated_count: 0,
+                skipped_count: 0,
+                failed_count: 0,
+                total_rows: 0,
+                errors: [],
+            };
+            let processedTotal = 0;
+
+            try {
+                const fd = new FormData();
+                fd.append('import_file', file);
+                if (importDefaultCircleEl && importDefaultCircleEl.value) {
+                    fd.append('default_circle_id', importDefaultCircleEl.value);
+                }
+                if (importDefaultTagEl && importDefaultTagEl.value) {
+                    fd.append('default_tag_id', importDefaultTagEl.value);
+                }
+                const dupModeEl = document.getElementById('import-duplicate-mode');
+                if (dupModeEl && dupModeEl.value) {
+                    fd.append('duplicate_mode', dupModeEl.value);
+                }
+
+                const prepareEndpoint = importForm.dataset.prepareEndpoint || '/api/v1/contacts/import/prepare';
+                const batchBase = importForm.dataset.batchEndpoint || '/api/v1/contacts/import/batches';
+
+                activeAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const prepareResp = await fetch(prepareEndpoint, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json' },
+                    body: fd,
+                    signal: activeAbortController ? activeAbortController.signal : undefined,
+                });
+
+                if (handleAuthRedirect(prepareResp.status)) return;
+
+                const preparePayload = await prepareResp.json().catch(function () { return null; });
+                if (!prepareResp.ok || !preparePayload || !preparePayload.data || !preparePayload.data.batch_id) {
+                    showAlert(importAlertEl, extractApiError(preparePayload, 'Unable to read import file.'), 'danger');
+                    return;
+                }
+
+                activeBatchId = preparePayload.data.batch_id;
+                aggregate.total_rows = Number(preparePayload.data.total_rows || 0);
+                const chunkSize = chooseChunkSize(aggregate.total_rows);
+                updateImportProgress(0, aggregate.total_rows, aggregate);
+
+                let offset = 0;
+                let done = false;
+
+                while (!done && !cancelRequested) {
+                    activeAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                    const chunkResp = await fetch(batchBase + '/' + encodeURIComponent(activeBatchId) + '/chunk', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ offset: offset, limit: chunkSize }),
+                        signal: activeAbortController ? activeAbortController.signal : undefined,
+                    });
+
+                    if (handleAuthRedirect(chunkResp.status)) return;
+
+                    const chunkPayload = await chunkResp.json().catch(function () { return null; });
+                    if (!chunkResp.ok || !chunkPayload || !chunkPayload.data) {
+                        showAlert(importAlertEl, extractApiError(chunkPayload, 'Unable to import contacts.'), 'danger');
+                        renderImportResults(aggregate);
+                        return;
+                    }
+
+                    const chunk = chunkPayload.data;
+                    aggregate.imported_count += Number(chunk.imported_count || 0);
+                    aggregate.updated_count += Number(chunk.updated_count || 0);
+                    aggregate.skipped_count += Number(chunk.skipped_count || 0);
+                    aggregate.failed_count += Number(chunk.failed_count || 0);
+                    if (Array.isArray(chunk.errors) && chunk.errors.length > 0) {
+                        aggregate.errors = aggregate.errors.concat(chunk.errors);
+                    }
+
+                    processedTotal = Number(chunk.processed_total || (offset + Number(chunk.processed_in_chunk || 0)));
+                    offset = processedTotal;
+                    done = Boolean(chunk.done) || offset >= aggregate.total_rows;
+
+                    updateImportProgress(processedTotal, aggregate.total_rows, aggregate);
+                }
+
+                if (cancelRequested && !done) {
+                    await cancelBatchOnServer(activeBatchId);
+                    const pct = aggregate.total_rows > 0
+                        ? Math.round((processedTotal / aggregate.total_rows) * 100)
+                        : 0;
+                    showAlert(
+                        importAlertEl,
+                        'Import cancelled at ' + processedTotal + ' / ' + aggregate.total_rows + ' (' + pct + '%).',
+                        'warning'
+                    );
+                    renderImportResults(aggregate);
+                } else {
+                    const summaryParts = [];
+                    if (aggregate.imported_count > 0) summaryParts.push(aggregate.imported_count + ' imported');
+                    if (aggregate.updated_count > 0) summaryParts.push(aggregate.updated_count + ' updated');
+                    if (aggregate.skipped_count > 0) summaryParts.push(aggregate.skipped_count + ' skipped');
+                    if (aggregate.failed_count > 0) summaryParts.push(aggregate.failed_count + ' failed');
+
+                    if (
+                        aggregate.imported_count === 0
+                        && aggregate.updated_count === 0
+                        && aggregate.skipped_count === 0
+                        && aggregate.failed_count > 0
+                    ) {
+                        showAlert(importAlertEl, 'No contacts could be imported. Please review the row errors below.', 'danger');
+                    } else {
+                        showAlert(
+                            importAlertEl,
+                            'Batch import finished: ' + (summaryParts.join(', ') || 'done') + '.',
+                            'success'
+                        );
+                    }
+                    renderImportResults(aggregate);
+
+                    selectedImportFile = null;
+                    if (importFileInput) importFileInput.value = '';
+                    if (importDropzoneList) {
+                        while (importDropzoneList.firstChild) importDropzoneList.removeChild(importDropzoneList.firstChild);
+                    }
+                }
+
+                const changedCount = aggregate.imported_count + aggregate.updated_count;
+                if (changedCount > 0) {
+                    document.dispatchEvent(new CustomEvent('ppn:contacts-updated', { detail: aggregate }));
+                    document.dispatchEvent(new CustomEvent('ppn:tags-updated'));
+
+                    const pageAlert = document.getElementById('contacts-page-alert');
+                    if (pageAlert) {
+                        const pageMessage = cancelRequested
+                            ? 'Import cancelled: ' + changedCount + ' contact(s) saved before cancelling.'
+                            : 'Batch import complete: ' + changedCount + ' contact(s) saved.';
+                        showAlert(pageAlert, pageMessage, cancelRequested ? 'warning' : 'success');
+                    }
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError' && cancelRequested) {
+                    await cancelBatchOnServer(activeBatchId);
+                    const pct = aggregate.total_rows > 0
+                        ? Math.round((processedTotal / aggregate.total_rows) * 100)
+                        : 0;
+                    const cancelledMsg = aggregate.total_rows > 0
+                        ? 'Import cancelled at ' + processedTotal + ' / ' + aggregate.total_rows + ' (' + pct + '%).'
+                        : 'Upload cancelled.';
+                    showAlert(importAlertEl, cancelledMsg, 'warning');
+                    renderImportResults(aggregate);
+
+                    const changedCount = aggregate.imported_count + aggregate.updated_count;
+                    if (changedCount > 0) {
+                        document.dispatchEvent(new CustomEvent('ppn:contacts-updated', { detail: aggregate }));
+                        document.dispatchEvent(new CustomEvent('ppn:tags-updated'));
+                    }
+                } else {
+                    if (activeBatchId) {
+                        await cancelBatchOnServer(activeBatchId);
+                    }
+                    showAlert(importAlertEl, 'Network error while importing contacts.', 'danger');
+                    renderImportResults(aggregate);
+                }
+            } finally {
+                activeAbortController = null;
+                activeBatchId = null;
+                cancelRequested = false;
+                setImportLoading(false, originalNodes);
+                isImporting = false;
+            }
+        });
+    }
+
+    // -----------------------------------------------------------------
+    // 6. Live /contacts Directory Listing & Filtering
     // -----------------------------------------------------------------
     if (!contactsPageEl) return;
 
@@ -1266,8 +1768,119 @@ document.addEventListener('DOMContentLoaded', function () {
     const contactsTagFilterEl = document.getElementById('contacts-tag-filter');
     const contactsSortEl = document.getElementById('contacts-sort');
     const contactsPaginationEl = document.getElementById('contacts-pagination');
+    const contactsPageAlertEl = document.getElementById('contacts-page-alert');
     const defaultAvatar = contactsPageEl.dataset.defaultAvatar || '/assets/images/default-avatar.svg';
+
+    const PER_PAGE_OPTIONS = [6, 9, 12, 24, 48];
+    const PER_PAGE_STORAGE_KEY = 'ppn_contacts_per_page';
+    const parsedDefaultPerPage = parseInt(contactsPageEl.dataset.defaultPerPage || '9', 10);
+    const defaultPerPage = PER_PAGE_OPTIONS.includes(parsedDefaultPerPage) ? parsedDefaultPerPage : 9;
+
     let currentPage = 1;
+    let perPage = defaultPerPage;
+    let searchDebounceTimer = null;
+    let activeAbortController = null;
+    let requestSeq = 0;
+
+    function readStoredPerPage() {
+        try {
+            const raw = window.localStorage ? window.localStorage.getItem(PER_PAGE_STORAGE_KEY) : null;
+            const parsed = raw ? parseInt(raw, 10) : NaN;
+            return PER_PAGE_OPTIONS.includes(parsed) ? parsed : null;
+        } catch (err) {
+            return null;
+        }
+    }
+
+    function persistPerPage(value) {
+        try {
+            if (window.localStorage) {
+                window.localStorage.setItem(PER_PAGE_STORAGE_KEY, String(value));
+            }
+        } catch (err) {
+            // Ignore storage errors in restricted contexts
+        }
+    }
+
+    function applySelectValueOrPending(selectEl, value) {
+        if (!selectEl) return;
+        const normalized = value ? String(value) : '';
+        if (!normalized) {
+            selectEl.value = '';
+            delete selectEl.dataset.pendingValue;
+            return;
+        }
+        if (Array.from(selectEl.options).some(function (opt) { return opt.value === normalized; })) {
+            selectEl.value = normalized;
+            delete selectEl.dataset.pendingValue;
+        } else {
+            selectEl.dataset.pendingValue = normalized;
+        }
+    }
+
+    function restoreStateFromUrl() {
+        const params = new URLSearchParams(window.location.search);
+
+        const pageParam = parseInt(params.get('page') || '1', 10);
+        currentPage = !Number.isNaN(pageParam) && pageParam > 0 ? pageParam : 1;
+
+        const perPageParam = parseInt(params.get('per_page') || '', 10);
+        if (PER_PAGE_OPTIONS.includes(perPageParam)) {
+            perPage = perPageParam;
+        } else {
+            perPage = readStoredPerPage() || defaultPerPage;
+        }
+
+        if (contactsSearchEl) {
+            contactsSearchEl.value = params.get('q') || '';
+        }
+        if (contactsSortEl) {
+            const sortParam = params.get('sort') || 'name_asc';
+            const validSort = Array.from(contactsSortEl.options).some(function (opt) { return opt.value === sortParam; });
+            contactsSortEl.value = validSort ? sortParam : 'name_asc';
+        }
+        applySelectValueOrPending(contactsCircleFilterEl, params.get('circle_id') || '');
+        applySelectValueOrPending(contactsTagFilterEl, params.get('tag_id') || '');
+    }
+
+    function getFilterValues() {
+        return {
+            q: contactsSearchEl ? contactsSearchEl.value.trim() : '',
+            circleId: contactsCircleFilterEl
+                ? (contactsCircleFilterEl.value || contactsCircleFilterEl.dataset.pendingValue || '')
+                : '',
+            tagId: contactsTagFilterEl
+                ? (contactsTagFilterEl.value || contactsTagFilterEl.dataset.pendingValue || '')
+                : '',
+            sort: contactsSortEl ? (contactsSortEl.value || 'name_asc') : 'name_asc',
+        };
+    }
+
+    function syncUrlState(pushHistory) {
+        if (!window.history || typeof window.history.replaceState !== 'function') return;
+        const filters = getFilterValues();
+        const params = new URLSearchParams();
+
+        if (filters.q) params.set('q', filters.q);
+        if (filters.circleId) params.set('circle_id', filters.circleId);
+        if (filters.tagId) params.set('tag_id', filters.tagId);
+        if (filters.sort && filters.sort !== 'name_asc') params.set('sort', filters.sort);
+        if (perPage !== defaultPerPage) params.set('per_page', String(perPage));
+        if (currentPage > 1) params.set('page', String(currentPage));
+
+        const queryStr = params.toString();
+        const nextUrl = window.location.pathname + (queryStr ? '?' + queryStr : '') + window.location.hash;
+        const currentUrl = window.location.pathname + window.location.search + window.location.hash;
+        if (nextUrl === currentUrl) return;
+
+        if (pushHistory && typeof window.history.pushState === 'function') {
+            window.history.pushState(null, '', nextUrl);
+        } else {
+            window.history.replaceState(null, '', nextUrl);
+        }
+    }
+
+    restoreStateFromUrl();
 
     function createQuickActionLink(href, iconClass, title, external) {
         const a = document.createElement('a');
@@ -1465,97 +2078,350 @@ document.addEventListener('DOMContentLoaded', function () {
         renderPagination(pagination);
     }
 
+    function buildPageItems(current, last) {
+        if (last <= 7) {
+            const items = [];
+            for (let p = 1; p <= last; p++) {
+                items.push(p);
+            }
+            return items;
+        }
+        if (current <= 4) {
+            return [1, 2, 3, 4, 5, 'ellipsis', last];
+        }
+        if (current >= last - 3) {
+            return [1, 'ellipsis', last - 4, last - 3, last - 2, last - 1, last];
+        }
+        return [1, 'ellipsis', current - 1, current, current + 1, 'ellipsis', last];
+    }
+
     function renderPagination(pagination) {
         if (!contactsPaginationEl) return;
         while (contactsPaginationEl.firstChild) contactsPaginationEl.removeChild(contactsPaginationEl.firstChild);
 
-        if (!pagination || pagination.last_page <= 1) {
+        if (!pagination || !pagination.total || pagination.total <= 0) {
             contactsPaginationEl.classList.add('d-none');
             return;
         }
 
         contactsPaginationEl.classList.remove('d-none');
 
+        const bar = document.createElement('div');
+        bar.className = 'table-footer-control contacts-pagination-bar';
+
+        const from = pagination.from || ((pagination.current_page - 1) * pagination.per_page + 1);
+        const to = pagination.to || Math.min(pagination.current_page * pagination.per_page, pagination.total);
+
         const info = document.createElement('span');
-        info.className = 'text-muted-green small';
-        info.textContent = 'Page ' + pagination.current_page + ' of ' + pagination.last_page + ' (' + pagination.total + ' contacts)';
+        info.className = 'table-pagination-info';
+        info.textContent = 'Showing ' + from + '\u2013' + to + ' of ' + pagination.total + ' ' + (pagination.total === 1 ? 'contact' : 'contacts');
 
-        const btns = document.createElement('div');
-        btns.className = 'd-flex gap-2';
+        const controlsWrap = document.createElement('div');
+        controlsWrap.className = 'contacts-pagination-controls';
 
+        // Per-page selector
+        const perPageWrap = document.createElement('div');
+        perPageWrap.className = 'contacts-per-page-wrap';
+
+        const perPageLabel = document.createElement('label');
+        perPageLabel.setAttribute('for', 'contacts-per-page');
+        perPageLabel.textContent = 'Per page';
+
+        const perPageSelect = document.createElement('select');
+        perPageSelect.id = 'contacts-per-page';
+        perPageSelect.className = 'form-select-custom contacts-per-page-select';
+        perPageSelect.setAttribute('aria-label', 'Contacts per page');
+
+        PER_PAGE_OPTIONS.forEach(function (size) {
+            const opt = document.createElement('option');
+            opt.value = String(size);
+            opt.textContent = String(size);
+            if (size === perPage) {
+                opt.selected = true;
+            }
+            perPageSelect.appendChild(opt);
+        });
+
+        perPageSelect.addEventListener('change', function () {
+            const nextSize = parseInt(perPageSelect.value, 10);
+            if (!PER_PAGE_OPTIONS.includes(nextSize)) return;
+            perPage = nextSize;
+            persistPerPage(perPage);
+            currentPage = 1;
+            loadContacts({ scrollToTop: true, pushHistory: false });
+        });
+
+        perPageWrap.appendChild(perPageLabel);
+        perPageWrap.appendChild(perPageSelect);
+
+        // Page navigation
+        const nav = document.createElement('nav');
+        nav.setAttribute('aria-label', 'Contacts pagination');
+
+        const ul = document.createElement('ul');
+        ul.className = 'pagination mb-0 gap-1';
+
+        const prevLi = document.createElement('li');
+        prevLi.className = 'page-item' + (pagination.current_page <= 1 ? ' disabled' : '');
         const prevBtn = document.createElement('button');
         prevBtn.type = 'button';
-        prevBtn.className = 'btn-custom btn-custom-light btn-custom-sm';
-        prevBtn.textContent = 'Previous';
+        prevBtn.className = 'page-link border-0';
+        prevBtn.setAttribute('aria-label', 'Previous page');
         prevBtn.disabled = pagination.current_page <= 1;
+        const prevIcon = document.createElement('i');
+        prevIcon.className = 'bi bi-chevron-left';
+        prevBtn.appendChild(prevIcon);
         prevBtn.addEventListener('click', function () {
-            if (currentPage > 1) {
-                currentPage--;
-                loadContacts();
+            if (pagination.current_page > 1) {
+                currentPage = pagination.current_page - 1;
+                loadContacts({ scrollToTop: true, pushHistory: true });
             }
         });
+        prevLi.appendChild(prevBtn);
+        ul.appendChild(prevLi);
 
+        buildPageItems(pagination.current_page, pagination.last_page).forEach(function (item) {
+            const li = document.createElement('li');
+            if (item === 'ellipsis') {
+                li.className = 'page-item disabled';
+                li.setAttribute('aria-hidden', 'true');
+                const span = document.createElement('span');
+                span.className = 'page-link border-0';
+                span.textContent = '\u2026';
+                li.appendChild(span);
+                ul.appendChild(li);
+                return;
+            }
+
+            const isCurrent = item === pagination.current_page;
+            li.className = 'page-item' + (isCurrent ? ' active' : '');
+            const pageBtn = document.createElement('button');
+            pageBtn.type = 'button';
+            pageBtn.className = 'page-link border-0';
+            pageBtn.textContent = String(item);
+            if (isCurrent) {
+                pageBtn.setAttribute('aria-current', 'page');
+            } else {
+                pageBtn.setAttribute('aria-label', 'Page ' + item);
+                pageBtn.addEventListener('click', function () {
+                    currentPage = item;
+                    loadContacts({ scrollToTop: true, pushHistory: true });
+                });
+            }
+            li.appendChild(pageBtn);
+            ul.appendChild(li);
+        });
+
+        const nextLi = document.createElement('li');
+        nextLi.className = 'page-item' + (pagination.current_page >= pagination.last_page ? ' disabled' : '');
         const nextBtn = document.createElement('button');
         nextBtn.type = 'button';
-        nextBtn.className = 'btn-custom btn-custom-light btn-custom-sm';
-        nextBtn.textContent = 'Next';
+        nextBtn.className = 'page-link border-0';
+        nextBtn.setAttribute('aria-label', 'Next page');
         nextBtn.disabled = pagination.current_page >= pagination.last_page;
+        const nextIcon = document.createElement('i');
+        nextIcon.className = 'bi bi-chevron-right';
+        nextBtn.appendChild(nextIcon);
         nextBtn.addEventListener('click', function () {
-            if (currentPage < pagination.last_page) {
-                currentPage++;
-                loadContacts();
+            if (pagination.current_page < pagination.last_page) {
+                currentPage = pagination.current_page + 1;
+                loadContacts({ scrollToTop: true, pushHistory: true });
             }
         });
+        nextLi.appendChild(nextBtn);
+        ul.appendChild(nextLi);
 
-        btns.appendChild(prevBtn);
-        btns.appendChild(nextBtn);
-        contactsPaginationEl.appendChild(info);
-        contactsPaginationEl.appendChild(btns);
+        nav.appendChild(ul);
+        controlsWrap.appendChild(perPageWrap);
+        controlsWrap.appendChild(nav);
+        bar.appendChild(info);
+        bar.appendChild(controlsWrap);
+        contactsPaginationEl.appendChild(bar);
     }
 
-    async function loadContacts() {
-        const base = contactsPageEl.dataset.contactsEndpoint || '/api/v1/contacts';
-        const params = new URLSearchParams();
-        const q = contactsSearchEl ? contactsSearchEl.value.trim() : '';
-        const circleId = contactsCircleFilterEl ? contactsCircleFilterEl.value : '';
-        const tagId = contactsTagFilterEl ? contactsTagFilterEl.value : '';
-        const sort = contactsSortEl ? contactsSortEl.value : 'name_asc';
+    async function loadContacts(options) {
+        const opts = options || {};
+        const seq = ++requestSeq;
 
-        if (q) params.set('q', q);
-        if (circleId) params.set('circle_id', circleId);
-        if (tagId) params.set('tag_id', tagId);
-        if (sort) params.set('sort', sort);
+        if (activeAbortController) {
+            activeAbortController.abort();
+        }
+        activeAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+        const base = contactsPageEl.dataset.contactsEndpoint || '/api/v1/contacts';
+        const filters = getFilterValues();
+        const params = new URLSearchParams();
+
+        if (filters.q) params.set('q', filters.q);
+        if (filters.circleId) params.set('circle_id', filters.circleId);
+        if (filters.tagId) params.set('tag_id', filters.tagId);
+        if (filters.sort) params.set('sort', filters.sort);
+        params.set('per_page', String(perPage));
         params.set('page', String(currentPage));
 
-        const response = await fetch(base + '?' + params.toString(), {
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' },
-        });
-        if (handleAuthRedirect(response.status)) return;
-        const payload = await response.json().catch(function () { return null; });
-        if (response.ok && payload && payload.data) {
-            renderContacts(payload.data.contacts || [], payload.data.pagination || null);
+        if (contactsListEl) {
+            contactsListEl.setAttribute('aria-busy', 'true');
+            contactsListEl.classList.add('opacity-50');
+        }
+
+        try {
+            const response = await fetch(base + '?' + params.toString(), {
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' },
+                signal: activeAbortController ? activeAbortController.signal : undefined,
+            });
+            if (seq !== requestSeq) return;
+            if (handleAuthRedirect(response.status)) return;
+
+            const payload = await response.json().catch(function () { return null; });
+            if (seq !== requestSeq) return;
+
+            if (!response.ok || !payload || !payload.data) {
+                showAlert(contactsPageAlertEl, extractApiError(payload, 'Unable to load contacts.'), 'danger');
+                return;
+            }
+
+            const pagination = payload.data.pagination || null;
+            if (pagination && pagination.total > 0 && pagination.current_page > pagination.last_page && !opts._clamped) {
+                currentPage = pagination.last_page;
+                syncUrlState(false);
+                return loadContacts({
+                    scrollToTop: Boolean(opts.scrollToTop),
+                    pushHistory: false,
+                    syncUrl: false,
+                    _clamped: true,
+                });
+            }
+
+            if (contactsPageAlertEl && contactsPageAlertEl.classList.contains('alert-danger')) {
+                hideAlert(contactsPageAlertEl);
+            }
+
+            if (pagination && typeof pagination.current_page === 'number') {
+                currentPage = pagination.current_page;
+            }
+
+            if (opts.syncUrl !== false) {
+                syncUrlState(Boolean(opts.pushHistory));
+            }
+
+            renderContacts(payload.data.contacts || [], pagination);
+
+            if (opts.scrollToTop) {
+                contactsPageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            if (seq !== requestSeq) return;
+            showAlert(contactsPageAlertEl, 'Network error while loading contacts.', 'danger');
+        } finally {
+            if (seq === requestSeq && contactsListEl) {
+                contactsListEl.removeAttribute('aria-busy');
+                contactsListEl.classList.remove('opacity-50');
+            }
         }
     }
 
     if (contactsSearchEl) {
         contactsSearchEl.addEventListener('input', function () {
-            currentPage = 1;
-            loadContacts();
+            if (searchDebounceTimer) {
+                clearTimeout(searchDebounceTimer);
+            }
+            searchDebounceTimer = setTimeout(function () {
+                currentPage = 1;
+                loadContacts({ pushHistory: false });
+            }, 250);
         });
     }
+
     [contactsCircleFilterEl, contactsTagFilterEl, contactsSortEl].forEach(function (el) {
         if (el) {
             el.addEventListener('change', function () {
+                delete el.dataset.pendingValue;
                 currentPage = 1;
-                loadContacts();
+                loadContacts({ pushHistory: false });
             });
         }
     });
 
-    document.addEventListener('ppn:contacts-updated', loadContacts);
+    window.addEventListener('popstate', function () {
+        restoreStateFromUrl();
+        loadContacts({ pushHistory: false, syncUrl: false });
+    });
+
+    async function exportContacts(format) {
+        const exportBtn = document.getElementById('contacts-export-btn');
+        const exportBase = contactsPageEl.dataset.exportEndpoint || '/api/v1/contacts/export';
+        const filters = getFilterValues();
+        const params = new URLSearchParams();
+        params.set('format', format);
+        if (filters.q) params.set('q', filters.q);
+        if (filters.circleId) params.set('circle_id', filters.circleId);
+        if (filters.tagId) params.set('tag_id', filters.tagId);
+        if (filters.sort) params.set('sort', filters.sort);
+
+        const originalNodes = exportBtn
+            ? Array.from(exportBtn.childNodes).map(function (node) { return node.cloneNode(true); })
+            : null;
+        if (exportBtn) {
+            exportBtn.disabled = true;
+            exportBtn.textContent = 'Exporting...';
+        }
+
+        try {
+            const response = await fetch(exportBase + '?' + params.toString(), {
+                credentials: 'same-origin',
+                headers: { 'Accept': 'text/csv, text/vcard, application/json' },
+            });
+            if (handleAuthRedirect(response.status)) return;
+
+            if (!response.ok) {
+                const payload = await response.json().catch(function () { return null; });
+                showAlert(contactsPageAlertEl, extractApiError(payload, 'Unable to export contacts.'), 'danger');
+                return;
+            }
+
+            const blob = await response.blob();
+            const disposition = response.headers.get('Content-Disposition') || '';
+            const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
+            const filename = filenameMatch && filenameMatch[1]
+                ? filenameMatch[1]
+                : ('ppn-contacts.' + (format === 'vcf' ? 'vcf' : 'csv'));
+
+            const blobUrl = window.URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(function () {
+                window.URL.revokeObjectURL(blobUrl);
+            }, 1000);
+        } catch (err) {
+            showAlert(contactsPageAlertEl, 'Network error while exporting contacts.', 'danger');
+        } finally {
+            if (exportBtn && originalNodes) {
+                while (exportBtn.firstChild) exportBtn.removeChild(exportBtn.firstChild);
+                originalNodes.forEach(function (node) { exportBtn.appendChild(node); });
+                exportBtn.disabled = false;
+            }
+        }
+    }
+
+    document.addEventListener('click', function (event) {
+        const exportTrigger = event.target.closest('[data-export-contacts]');
+        if (!exportTrigger) return;
+        event.preventDefault();
+        const format = exportTrigger.getAttribute('data-export-contacts') || 'csv';
+        exportContacts(format);
+    });
+
+    document.addEventListener('ppn:contacts-updated', function () {
+        loadContacts({ pushHistory: false, syncUrl: false });
+    });
 
     refreshWizardCircles();
     refreshWizardTags();
-    loadContacts();
+    loadContacts({ pushHistory: false, syncUrl: false });
 });

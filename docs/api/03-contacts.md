@@ -11,6 +11,13 @@
 |---|---|---|
 | `GET` | `/api/v1/contacts` | Paginated contact directory with full-text search & multi-criteria filtering |
 | `GET` | `/api/v1/contacts/search` | Instant quick search returning grouped matches (`contacts`, `circles`, `tags`) |
+| `GET` | `/api/v1/contacts/options` | Lightweight unpaginated list of all contacts (`id`, `full_name`, `nickname`, `company`, `circles`) for searchable dropdowns |
+| `GET` | `/api/v1/contacts/export` | Export contacts matching active filters as `.csv` or `.vcf` (vCard 3.0) |
+| `GET` | `/api/v1/contacts/import/template` | Download dynamic `.xlsx` (with live DB dropdowns) or `.csv` import template |
+| `POST` | `/api/v1/contacts/import` | Single-request batch import from `.xlsx`, `.csv`, or `.vcf` (vCard) |
+| `POST` | `/api/v1/contacts/import/prepare` | Stage an `.xlsx`, `.csv`, or `.vcf` file into an encrypted batch for incremental import |
+| `POST` | `/api/v1/contacts/import/batches/{batchId}/chunk` | Process a slice (`offset`, `limit`) of a staged import batch with progress counts |
+| `DELETE` | `/api/v1/contacts/import/batches/{batchId}` | Cancel and delete a staged import batch |
 | `POST` | `/api/v1/contacts` | Create a new contact (JSON or `multipart/form-data` with optional encrypted photo) |
 | `GET` | `/api/v1/contacts/{id}` | Retrieve full contact profile including one-tap `quick_actions` |
 | `PUT` / `PATCH` | `/api/v1/contacts/{id}` | Full or partial update of a contact and any provided nested relations |
@@ -143,7 +150,9 @@
       "current_page": 1,
       "per_page": 20,
       "total": 1,
-      "last_page": 1
+      "last_page": 1,
+      "from": 1,
+      "to": 1
     }
   }
 }
@@ -324,3 +333,61 @@ Returns `{ "status": "success", "message": "Contact updated successfully.", "dat
 
 - **Method & Path:** `DELETE /api/v1/contacts/{id}/photo`
 - **Function:** Removes the encrypted photo file and sets `photo_url` to `null`.
+
+---
+
+## 9. Bulk Template Download & Batch Import
+
+### 9.1 Download Import Template
+
+- **Method & Path:** `GET /api/v1/contacts/import/template?format=xlsx` (or `format=csv`)
+- **Function:** Generates a spreadsheet template dynamically populated with live Circles and Tags from the database.
+  - `xlsx`: Two-sheet workbook (`Contacts` + `Options`) with in-cell dropdown validations on `Circle`, `Tag`, `Phone Type`, `Email Type`, `Gender`, and `Favorite`, including an explicit `(None)` option and `allowBlank="1"`. `Full Name *` is marked as required.
+  - `csv`: UTF-8 CSV with BOM, required field marker (`Full Name *`), and a guidance row listing current Circles and Tags plus `(None)`.
+
+### 9.2 Batch Import Contacts
+
+- **Method & Path:** `POST /api/v1/contacts/import`
+- **Content-Type:** `multipart/form-data`
+- **Fields:**
+  - `import_file` (required, `.xlsx`, `.csv`, or `.vcf` vCard 2.1/3.0/4.0, max `10MB`)
+  - `default_circle_id` (optional integer `circles.id`, applied when a spreadsheet row's `Circle` cell is blank or a vCard has no matching `CATEGORIES` circle; skipped when set to `(None)`)
+  - `default_tag_id` (optional integer `tags.id`, applied when a spreadsheet row's `Tag` cell is blank or a vCard has no `CATEGORIES` tags; skipped when set to `(None)`)
+  - `duplicate_mode` (`skip` | `update` | `allow`, default `skip`)
+- **Sample Response (`201 Created` / `200 OK`):**
+
+```json
+{
+  "status": "success",
+  "message": "Batch import finished: 2 imported.",
+  "data": {
+    "imported_count": 2,
+    "updated_count": 0,
+    "skipped_count": 0,
+    "failed_count": 0,
+    "total_rows": 2,
+    "errors": [],
+    "contacts": []
+  }
+}
+```
+
+### 9.3 Incremental Chunked Import & Cancellation
+
+- **Stage File:** `POST /api/v1/contacts/import/prepare` (`multipart/form-data`, same fields as `POST /api/v1/contacts/import`). Returns `{ "batch_id": "<uuid>", "total_rows": 25, "valid_count": 24, "failed_count": 1 }`.
+- **Process Chunk:** `POST /api/v1/contacts/import/batches/{batchId}/chunk` with `{ "offset": 0, "limit": 10 }` (`limit` `1..50`). Returns chunk counts, `processed_total`, `total_rows`, `errors`, and `done` (automatically deletes the encrypted batch once `done` is `true`).
+- **Cancel Batch:** `DELETE /api/v1/contacts/import/batches/{batchId}` removes the staged encrypted batch immediately and returns `{ "cancelled": true }`.
+
+---
+
+## 10. Lightweight Contact Options (Searchable Dropdowns)
+
+- **Method & Path:** `GET /api/v1/contacts/options` (optional `?q=`)
+- **Function:** Returns all contacts sorted alphabetically by `full_name` with lightweight fields (`id`, `full_name`, `nickname`, `company`, `circles`) so searchable dropdowns across Network Map, Relationships, Interactions, Check-Ins, and Reminders can search all contacts without the 100-item pagination limit.
+
+---
+
+## 11. Export Contacts (`.csv` / `.vcf`)
+
+- **Method & Path:** `GET /api/v1/contacts/export?format=csv` (or `format=vcf`)
+- **Function:** Exports all contacts matching the same optional filter/sort query parameters as `GET /api/v1/contacts` (`q`, `circle_id`, `circle`, `tag_id`, `tag`, `location`, `company`, `gender`, `favorite`, `birthday_month`, `sort`) as a downloadable `ppn-contacts-YYYY-MM-DD.csv` (UTF-8 BOM, CSV formula neutralization) or `ppn-contacts-YYYY-MM-DD.vcf` (vCard 3.0).

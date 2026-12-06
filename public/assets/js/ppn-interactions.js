@@ -94,7 +94,7 @@ document.addEventListener('DOMContentLoaded', function () {
     async function loadContactOptions(forceRefresh) {
         if (!cachedContactsPromise || forceRefresh) {
             cachedContactsPromise = (async function () {
-                const response = await fetch('/api/v1/contacts?per_page=100&sort=name_asc', {
+                const response = await fetch('/api/v1/contacts/options', {
                     credentials: 'same-origin',
                     headers: { 'Accept': 'application/json' },
                 });
@@ -127,20 +127,28 @@ document.addEventListener('DOMContentLoaded', function () {
             opt.textContent = circleNames
                 ? contact.full_name + ' (' + circleNames + ')'
                 : contact.full_name;
+            opt.dataset.searchText = [contact.full_name, contact.nickname, contact.company, circleNames]
+                .filter(Boolean)
+                .join(' ');
             selectEl.appendChild(opt);
         });
 
         if (currentValue && Array.from(selectEl.options).some(function (o) { return o.value === currentValue; })) {
             selectEl.value = currentValue;
         }
+
+        if (window.PPNSearchableSelect) {
+            window.PPNSearchableSelect.refresh(selectEl);
+        }
     }
 
     async function refreshContactDropdowns(forceRefresh) {
         const contacts = await loadContactOptions(Boolean(forceRefresh));
+        const selectPlaceholder = contacts.length ? 'Select contact...' : 'No contacts found — add a contact first';
         populateContactSelect(
             document.getElementById('interaction-contact'),
             contacts,
-            contacts.length ? 'Select contact...' : 'No contacts found — add a contact first',
+            selectPlaceholder,
             true
         );
         populateContactSelect(
@@ -149,8 +157,26 @@ document.addEventListener('DOMContentLoaded', function () {
             'All Contacts',
             false
         );
+        populateContactSelect(
+            document.getElementById('checkin-contact'),
+            contacts,
+            selectPlaceholder,
+            true
+        );
+        populateContactSelect(
+            document.getElementById('reminder-contact'),
+            contacts,
+            selectPlaceholder,
+            true
+        );
         return contacts;
     }
+
+    document.addEventListener('click', function (event) {
+        if (event.target.closest('[data-open-modal="#checkinModal"], [data-open-modal="#reminderModal"]')) {
+            refreshContactDropdowns(true);
+        }
+    });
 
     document.addEventListener('ppn:contacts-updated', function () {
         refreshContactDropdowns(true);

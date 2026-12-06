@@ -6,6 +6,7 @@ use App\Models\Circle;
 use App\Models\Contact;
 use App\Models\Tag;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -201,8 +202,9 @@ class ContactService
 
     /**
      * @param  array<string, mixed>  $filters
+     * @return Builder<Contact>
      */
-    public function queryList(array $filters): LengthAwarePaginator
+    public function buildListQuery(array $filters): Builder
     {
         $query = Contact::query()->with(self::RELATIONS);
 
@@ -303,9 +305,19 @@ class ContactService
             default => $query->orderBy('full_name'),
         };
 
-        $perPage = max(1, min(100, (int) ($filters['per_page'] ?? 20)));
+        return $query;
+    }
 
-        return $query->paginate($perPage);
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    public function queryList(array $filters): LengthAwarePaginator
+    {
+        $query = $this->buildListQuery($filters);
+        $perPage = max(1, min(100, (int) ($filters['per_page'] ?? 20)));
+        $page = max(1, (int) ($filters['page'] ?? 1));
+
+        return $query->paginate($perPage, ['*'], 'page', $page);
     }
 
     /**
@@ -318,6 +330,7 @@ class ContactService
         $paginator = $this->queryList(array_merge($filters, [
             'q' => $q,
             'per_page' => $limit,
+            'page' => 1,
         ]));
 
         $contacts = collect($paginator->items())

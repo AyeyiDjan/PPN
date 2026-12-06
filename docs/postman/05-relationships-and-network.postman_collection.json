@@ -1,0 +1,238 @@
+{
+  "info": {
+    "_postman_id": "a7d9b005-4431-42c2-910a-000500000001",
+    "name": "PPN API — 05 Relationships & Network Map",
+    "description": "Relationship Types catalog, Bidirectional Relationships CRUD (contact-to-contact & owner links), Live Network Map payload, and Connection Pathfinder. Requires bearer {{token}} from 01 Authentication.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "List Relationship Types",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationship-types",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationship-types"],
+          "query": [
+            { "key": "category", "value": "Custom", "disabled": true },
+            { "key": "custom_only", "value": "true", "disabled": true },
+            { "key": "q", "value": "", "disabled": true }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Create Custom Relationship Type",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (pm.response.code === 201 && json.data && json.data.relationship_type) {",
+              "  pm.environment.set('relationship_type_id', String(json.data.relationship_type.id));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"category\": \"Custom\",\n  \"forward_label\": \"Godparent\",\n  \"reciprocal_label\": \"Godchild\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationship-types",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationship-types"]
+        }
+      }
+    },
+    {
+      "name": "Update Custom Relationship Type",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"category\": \"Family\",\n  \"forward_label\": \"Godfather\",\n  \"reciprocal_label\": \"Godson\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationship-types/{{relationship_type_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationship-types", "{{relationship_type_id}}"]
+        }
+      }
+    },
+    {
+      "name": "Delete Custom Relationship Type",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationship-types/{{relationship_type_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationship-types", "{{relationship_type_id}}"]
+        }
+      }
+    },
+    {
+      "name": "List Relationships",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationships",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationships"],
+          "query": [
+            { "key": "q", "value": "", "disabled": true },
+            { "key": "contact_id", "value": "{{contact_id}}", "disabled": true },
+            { "key": "category", "value": "Professional", "disabled": true },
+            { "key": "include_owner", "value": "true", "disabled": true }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Create Relationship",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "if (pm.response.code === 201 && json.data && json.data.relationship) {",
+              "  pm.environment.set('relationship_id', String(json.data.relationship.id));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"from\": \"owner\",\n  \"to\": {{contact_id}},\n  \"relationship_type\": \"Close Friend\",\n  \"note\": \"Met at the Lagos Founders Dinner.\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationships",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationships"]
+        }
+      }
+    },
+    {
+      "name": "Get Relationship",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationships/{{relationship_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationships", "{{relationship_id}}"]
+        }
+      }
+    },
+    {
+      "name": "Update Relationship",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"note\": \"Updated relationship context note.\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationships/{{relationship_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationships", "{{relationship_id}}"]
+        }
+      }
+    },
+    {
+      "name": "Delete Relationship",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/relationships/{{relationship_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "relationships", "{{relationship_id}}"]
+        }
+      }
+    },
+    {
+      "name": "Get Network Map Payload",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/network/map",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "network", "map"]
+        }
+      }
+    },
+    {
+      "name": "Find Connection Path",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/{{api_prefix}}/network/path?from=owner&to={{contact_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["{{api_prefix}}", "network", "path"],
+          "query": [
+            { "key": "from", "value": "owner" },
+            { "key": "to", "value": "{{contact_id}}" },
+            { "key": "include_owner", "value": "true", "disabled": true }
+          ]
+        }
+      }
+    }
+  ]
+}

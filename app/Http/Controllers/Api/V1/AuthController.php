@@ -32,7 +32,8 @@ class AuthController extends Controller
         $payload = ApiToken::issueAccessSession($user, $deviceName, $remember, $request);
 
         return ApiResponse::success($payload, 'Authenticated successfully.')
-            ->withCookie(ApiToken::makeAuthCookie($payload['token'], $remember));
+            ->withCookie(ApiToken::makeAuthCookie($payload['token'], $remember))
+            ->withCookie(ApiToken::makeCsrfCookie($payload['token'], $remember));
     }
 
     public function me(Request $request): JsonResponse
@@ -92,7 +93,8 @@ class AuthController extends Controller
         $token->delete();
 
         return ApiResponse::success(null, 'Logged out successfully.')
-            ->withCookie(ApiToken::forgetAuthCookie());
+            ->withCookie(ApiToken::forgetAuthCookie())
+            ->withCookie(ApiToken::forgetCsrfCookie());
     }
 
     public function logoutAll(Request $request): JsonResponse
@@ -115,7 +117,9 @@ class AuthController extends Controller
 
         return $keepCurrent
             ? $response
-            : $response->withCookie(ApiToken::forgetAuthCookie());
+            : $response
+                ->withCookie(ApiToken::forgetAuthCookie())
+                ->withCookie(ApiToken::forgetCsrfCookie());
     }
 
     public function updateProfile(UpdateProfileRequest $request): JsonResponse

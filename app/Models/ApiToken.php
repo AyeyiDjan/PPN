@@ -11,6 +11,9 @@ use Symfony\Component\HttpFoundation\Cookie;
 class ApiToken extends Model
 {
     public const COOKIE_NAME = 'ppn_access_token';
+    public const CSRF_COOKIE_NAME = 'ppn_csrf_token';
+    public const CSRF_HEADER_NAME = 'X-PPN-CSRF';
+
     protected $fillable = [
         'user_id',
         'name',
@@ -132,6 +135,18 @@ class ApiToken extends Model
         ];
     }
 
+    public static function cookieSecureFlag(): bool
+    {
+        $configured = config('session.secure');
+
+        return $configured !== null ? (bool) $configured : app()->environment('production');
+    }
+
+    public static function csrfTokenFor(string $plainTextToken): string
+    {
+        return hash_hmac('sha256', $plainTextToken, (string) config('app.key'));
+    }
+
     public static function makeAuthCookie(string $plainTextToken, bool $remember = false): Cookie
     {
         $minutes = $remember
@@ -144,8 +159,27 @@ class ApiToken extends Model
             $minutes,
             '/',
             config('session.domain'),
-            (bool) config('session.secure', false),
+            self::cookieSecureFlag(),
             true,
+            false,
+            'lax'
+        );
+    }
+
+    public static function makeCsrfCookie(string $plainTextToken, bool $remember = false): Cookie
+    {
+        $minutes = $remember
+            ? (int) config('ppn.auth.remember_ttl_days', 30) * 1440
+            : 0;
+
+        return cookie(
+            self::CSRF_COOKIE_NAME,
+            self::csrfTokenFor($plainTextToken),
+            $minutes,
+            '/',
+            config('session.domain'),
+            self::cookieSecureFlag(),
+            false,
             false,
             'lax'
         );
@@ -154,6 +188,11 @@ class ApiToken extends Model
     public static function forgetAuthCookie(): Cookie
     {
         return cookie()->forget(self::COOKIE_NAME, '/', config('session.domain'));
+    }
+
+    public static function forgetCsrfCookie(): Cookie
+    {
+        return cookie()->forget(self::CSRF_COOKIE_NAME, '/', config('session.domain'));
     }
 
     public static function findValidToken(string $bearerToken): ?self

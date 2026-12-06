@@ -34,6 +34,8 @@ class ContactController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
                 'last_page' => $paginator->lastPage(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
             ],
         ], 'Contacts retrieved.');
     }
@@ -46,6 +48,42 @@ class ContactController extends Controller
         $results = $this->contactService->quickSearch($q, $request->query(), $limit);
 
         return ApiResponse::success($results, 'Search results retrieved.');
+    }
+
+    public function options(Request $request): JsonResponse
+    {
+        $query = Contact::query()
+            ->select(['id', 'full_name', 'nickname', 'company'])
+            ->with(['circles:id,name'])
+            ->orderBy('full_name');
+
+        $q = trim((string) $request->query('q', ''));
+        if ($q !== '') {
+            $like = '%'.$q.'%';
+            $query->where(static function ($outer) use ($like): void {
+                $outer->where('full_name', 'like', $like)
+                    ->orWhere('nickname', 'like', $like)
+                    ->orWhere('company', 'like', $like);
+            });
+        }
+
+        $contacts = $query->get()
+            ->map(static fn (Contact $contact): array => [
+                'id' => $contact->id,
+                'full_name' => $contact->full_name,
+                'nickname' => $contact->nickname,
+                'company' => $contact->company,
+                'circles' => $contact->circles->map(static fn ($circle): array => [
+                    'id' => $circle->id,
+                    'name' => $circle->name,
+                ])->values()->all(),
+            ])
+            ->values();
+
+        return ApiResponse::success([
+            'contacts' => $contacts,
+            'total' => $contacts->count(),
+        ], 'Contact options retrieved.');
     }
 
     public function store(StoreContactRequest $request): JsonResponse
@@ -113,8 +151,14 @@ class ContactController extends Controller
             return ApiResponse::error('Contact photo not found.', 404, 'NOT_FOUND');
         }
 
+        $allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        $mime = in_array(strtolower((string) $photo['mime']), $allowedMimeTypes, true)
+            ? strtolower((string) $photo['mime'])
+            : 'application/octet-stream';
+
         return response($photo['content'], 200, [
-            'Content-Type' => $photo['mime'],
+            'Content-Type' => $mime,
+            'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store, max-age=0',
         ]);
     }

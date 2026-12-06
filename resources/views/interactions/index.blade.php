@@ -36,7 +36,7 @@
                     </div>
                     <div class="col-sm-6 col-md-3">
                         <label for="interactions-contact-filter" class="form-label-custom">Contact</label>
-                        <select id="interactions-contact-filter" class="form-select-custom">
+                        <select id="interactions-contact-filter" class="form-select-custom" data-searchable-select data-search-placeholder="Search contacts...">
                             <option value="">All Contacts</option>
                         </select>
                     </div>

@@ -36,5 +36,17 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(3)->by($request->ip().'|'.$email);
         });
+
+        RateLimiter::for('auth-unlock', function (Request $request) {
+            return Limit::perMinute(5)->by($request->ip().'|'.($request->user()?->id ?? 'guest'));
+        });
+
+        RateLimiter::for('api-authenticated', function (Request $request) {
+            return Limit::perMinute(120)->by(($request->user()?->id ?? 'guest').'|'.$request->ip());
+        });
+
+        RateLimiter::for('api-health', function (Request $request) {
+            return Limit::perMinute(60)->by($request->ip());
+        });
     }
 }

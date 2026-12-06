@@ -312,6 +312,12 @@ document.addEventListener('DOMContentLoaded', function () {
                     interactionsAlert.textContent = (payload && payload.message) || 'Interaction deleted successfully.';
                     interactionsAlert.classList.remove('d-none');
                 }
+                const networkAlert = document.getElementById('network-page-alert');
+                if (networkAlert && (pendingDeleteKind === 'relationship' || pendingDeleteKind === 'relationship_type')) {
+                    networkAlert.className = 'alert alert-success mb-4';
+                    networkAlert.textContent = (payload && payload.message) || 'Removed successfully.';
+                    networkAlert.classList.remove('d-none');
+                }
                 if (pendingDeleteKind === 'circle') {
                     document.dispatchEvent(new CustomEvent('ppn:circles-updated'));
                 } else if (pendingDeleteKind === 'tag') {
@@ -320,6 +326,10 @@ document.addEventListener('DOMContentLoaded', function () {
                     document.dispatchEvent(new CustomEvent('ppn:contacts-updated'));
                 } else if (pendingDeleteKind === 'interaction') {
                     document.dispatchEvent(new CustomEvent('ppn:interactions-updated'));
+                } else if (pendingDeleteKind === 'relationship') {
+                    document.dispatchEvent(new CustomEvent('ppn:relationships-updated'));
+                } else if (pendingDeleteKind === 'relationship_type') {
+                    document.dispatchEvent(new CustomEvent('ppn:relationship-types-updated'));
                 }
             } catch (err) {
                 hideBootstrapModal('#confirmDeleteModal');

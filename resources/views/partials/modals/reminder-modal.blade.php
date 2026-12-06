@@ -1,7 +1,3 @@
-@php
-  $contactsList = $ppn['contacts'] ?? [];
-@endphp
-
 <!-- START: Reminder Modal -->
 <div class="modal fade ppn-modal" id="reminderModal" tabindex="-1" aria-labelledby="reminderModalTitle"
   aria-hidden="true" data-default-title="Add Reminder" data-edit-title="Edit Reminder"
@@ -28,11 +24,8 @@
         <div class="row g-3">
           <div class="col-md-6">
             <label for="reminder-contact" class="form-label-custom">Contact <span class="text-danger">*</span></label>
-            <select id="reminder-contact" name="contact_id" class="form-select-custom" required>
-              <option value="" disabled selected>Select contact...</option>
-              @foreach ($contactsList as $person)
-                <option value="{{ $person['id'] }}">{{ $person['name'] }} ({{ $person['circle'] }})</option>
-              @endforeach
+            <select id="reminder-contact" name="contact_id" class="form-select-custom" data-searchable-select data-search-placeholder="Search contacts..." required>
+              <option value="" disabled selected>Loading contacts...</option>
             </select>
           </div>
 

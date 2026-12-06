@@ -3,7 +3,11 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CircleController;
 use App\Http\Controllers\Api\V1\ContactController;
+use App\Http\Controllers\Api\V1\ContactImportController;
 use App\Http\Controllers\Api\V1\InteractionController;
+use App\Http\Controllers\Api\V1\NetworkMapController;
+use App\Http\Controllers\Api\V1\RelationshipController;
+use App\Http\Controllers\Api\V1\RelationshipTypeController;
 use App\Http\Controllers\Api\V1\TagController;
 use App\Support\ApiResponse;
 use Illuminate\Support\Facades\Route;
@@ -15,7 +19,7 @@ Route::prefix('v1')->group(function (): void {
             'version' => 'v1',
             'timestamp' => now()->toIso8601String(),
         ], 'Service healthy.');
-    });
+    })->middleware('throttle:api-health');
 
     Route::prefix('auth')->group(function (): void {
         // Public Authentication Endpoints (NFR-01: no public registration routes)
@@ -24,25 +28,25 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:auth-password-reset');
 
         // Authenticated (Lock-Aware)
-        Route::middleware('auth.api:allow-locked')->group(function (): void {
+        Route::middleware(['auth.api:allow-locked', 'throttle:api-authenticated'])->group(function (): void {
             Route::get('/me', [AuthController::class, 'me']);
-            Route::post('/unlock', [AuthController::class, 'unlock']);
+            Route::post('/unlock', [AuthController::class, 'unlock'])->middleware('throttle:auth-unlock');
             Route::post('/logout', [AuthController::class, 'logout']);
         });
 
         // Authenticated & Unlocked
-        Route::middleware('auth.api')->group(function (): void {
+        Route::middleware(['auth.api', 'throttle:api-authenticated'])->group(function (): void {
             Route::post('/lock', [AuthController::class, 'lock']);
             Route::post('/logout-all', [AuthController::class, 'logoutAll']);
-            Route::put('/profile', [AuthController::class, 'updateProfile']);
-            Route::put('/password', [AuthController::class, 'updatePassword']);
+            Route::put('/profile', [AuthController::class, 'updateProfile'])->middleware('throttle:auth-unlock');
+            Route::put('/password', [AuthController::class, 'updatePassword'])->middleware('throttle:auth-unlock');
             Route::put('/session-timeout', [AuthController::class, 'updateSessionTimeout']);
             Route::get('/sessions', [AuthController::class, 'sessions']);
             Route::delete('/sessions/{id}', [AuthController::class, 'revokeSession'])->whereNumber('id');
         });
     });
 
-    Route::middleware('auth.api')->group(function (): void {
+    Route::middleware(['auth.api', 'throttle:api-authenticated'])->group(function (): void {
         Route::prefix('circles')->group(function (): void {
             Route::get('/', [CircleController::class, 'index']);
             Route::post('/', [CircleController::class, 'store']);
@@ -62,6 +66,13 @@ Route::prefix('v1')->group(function (): void {
         Route::prefix('contacts')->group(function (): void {
             Route::get('/', [ContactController::class, 'index']);
             Route::get('/search', [ContactController::class, 'search']);
+            Route::get('/options', [ContactController::class, 'options']);
+            Route::get('/export', [ContactImportController::class, 'export']);
+            Route::get('/import/template', [ContactImportController::class, 'downloadTemplate']);
+            Route::post('/import/prepare', [ContactImportController::class, 'prepare']);
+            Route::post('/import/batches/{batchId}/chunk', [ContactImportController::class, 'processChunk'])->whereUuid('batchId');
+            Route::delete('/import/batches/{batchId}', [ContactImportController::class, 'cancelBatch'])->whereUuid('batchId');
+            Route::post('/import', [ContactImportController::class, 'import']);
             Route::post('/', [ContactController::class, 'store']);
             Route::get('/{contact}', [ContactController::class, 'show'])->whereNumber('contact');
             Route::match(['put', 'patch'], '/{contact}', [ContactController::class, 'update'])->whereNumber('contact');
@@ -77,6 +88,27 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/{interaction}', [InteractionController::class, 'show'])->whereNumber('interaction');
             Route::match(['put', 'patch'], '/{interaction}', [InteractionController::class, 'update'])->whereNumber('interaction');
             Route::delete('/{interaction}', [InteractionController::class, 'destroy'])->whereNumber('interaction');
+        });
+
+        Route::prefix('relationships')->group(function (): void {
+            Route::get('/', [RelationshipController::class, 'index']);
+            Route::post('/', [RelationshipController::class, 'store']);
+            Route::get('/{relationship}', [RelationshipController::class, 'show'])->whereNumber('relationship');
+            Route::match(['put', 'patch'], '/{relationship}', [RelationshipController::class, 'update'])->whereNumber('relationship');
+            Route::delete('/{relationship}', [RelationshipController::class, 'destroy'])->whereNumber('relationship');
+        });
+
+        Route::prefix('relationship-types')->group(function (): void {
+            Route::get('/', [RelationshipTypeController::class, 'index']);
+            Route::post('/', [RelationshipTypeController::class, 'store']);
+            Route::get('/{relationshipType}', [RelationshipTypeController::class, 'show'])->whereNumber('relationshipType');
+            Route::match(['put', 'patch'], '/{relationshipType}', [RelationshipTypeController::class, 'update'])->whereNumber('relationshipType');
+            Route::delete('/{relationshipType}', [RelationshipTypeController::class, 'destroy'])->whereNumber('relationshipType');
+        });
+
+        Route::prefix('network')->group(function (): void {
+            Route::get('/map', [NetworkMapController::class, 'map']);
+            Route::get('/path', [NetworkMapController::class, 'path']);
         });
     });
 });

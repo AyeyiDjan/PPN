@@ -408,6 +408,8 @@ class ContactsApiTest extends TestCase
             ->get('/contacts')
             ->assertOk()
             ->assertSee('id="contacts-page"', false)
+            ->assertSee('data-default-per-page="9"', false)
+            ->assertSee('id="contacts-pagination"', false)
             ->assertSee('id="wiz-circles-grid"', false)
             ->assertSee('id="wiz-tag-suggestions"', false)
             ->assertSee('id="wiz-contact-id"', false)
@@ -562,5 +564,102 @@ class ContactsApiTest extends TestCase
                 'errors.photo_url.0',
                 'Please enter a valid direct image URL starting with http:// or https:// (base64 data: links are not supported).'
             );
+    }
+
+    public function test_contacts_list_pagination_returns_accurate_slices_and_metadata(): void
+    {
+        $token = $this->signInOwner();
+
+        $circle = Circle::query()->create([
+            'name' => 'Inner Circle',
+            'slug' => 'inner-circle',
+            'color' => '#072F1F',
+            'cadence_days' => 14,
+        ]);
+
+        for ($i = 1; $i <= 12; $i++) {
+            $contact = Contact::query()->create([
+                'full_name' => sprintf('Contact %02d', $i),
+            ]);
+
+            if ($i <= 3) {
+                $contact->circles()->sync([$circle->id]);
+            }
+        }
+
+        // Page 1 of 12 with per_page=9
+        $this->withToken($token)->getJson('/api/v1/contacts?per_page=9&page=1')
+            ->assertOk()
+            ->assertJsonCount(9, 'data.contacts')
+            ->assertJsonPath('data.pagination.current_page', 1)
+            ->assertJsonPath('data.pagination.per_page', 9)
+            ->assertJsonPath('data.pagination.total', 12)
+            ->assertJsonPath('data.pagination.last_page', 2)
+            ->assertJsonPath('data.pagination.from', 1)
+            ->assertJsonPath('data.pagination.to', 9)
+            ->assertJsonPath('data.contacts.0.full_name', 'Contact 01')
+            ->assertJsonPath('data.contacts.8.full_name', 'Contact 09');
+
+        // Page 2 of 12 with per_page=9
+        $this->withToken($token)->getJson('/api/v1/contacts?per_page=9&page=2')
+            ->assertOk()
+            ->assertJsonCount(3, 'data.contacts')
+            ->assertJsonPath('data.pagination.current_page', 2)
+            ->assertJsonPath('data.pagination.per_page', 9)
+            ->assertJsonPath('data.pagination.total', 12)
+            ->assertJsonPath('data.pagination.last_page', 2)
+            ->assertJsonPath('data.pagination.from', 10)
+            ->assertJsonPath('data.pagination.to', 12)
+            ->assertJsonPath('data.contacts.0.full_name', 'Contact 10')
+            ->assertJsonPath('data.contacts.2.full_name', 'Contact 12');
+
+        // Filtered pagination by circle_id with per_page=2&page=2
+        $this->withToken($token)->getJson('/api/v1/contacts?circle_id='.$circle->id.'&per_page=2&page=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.contacts')
+            ->assertJsonPath('data.pagination.current_page', 2)
+            ->assertJsonPath('data.pagination.per_page', 2)
+            ->assertJsonPath('data.pagination.total', 3)
+            ->assertJsonPath('data.pagination.last_page', 2)
+            ->assertJsonPath('data.pagination.from', 3)
+            ->assertJsonPath('data.pagination.to', 3)
+            ->assertJsonPath('data.contacts.0.full_name', 'Contact 03');
+    }
+
+    public function test_contacts_options_endpoint_returns_all_contacts_without_100_item_cap(): void
+    {
+        $token = $this->signInOwner();
+
+        $circle = Circle::query()->create([
+            'name' => 'Work',
+            'slug' => 'work',
+            'color' => '#22C55E',
+        ]);
+
+        for ($i = 1; $i <= 110; $i++) {
+            $contact = Contact::query()->create([
+                'full_name' => sprintf('Directory Contact %03d', $i),
+                'company' => $i === 110 ? 'SpecialSearchCo' : 'Acme',
+            ]);
+
+            if ($i === 1) {
+                $contact->circles()->sync([$circle->id]);
+            }
+        }
+
+        $this->withToken($token)->getJson('/api/v1/contacts/options')
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.total', 110)
+            ->assertJsonCount(110, 'data.contacts')
+            ->assertJsonPath('data.contacts.0.full_name', 'Directory Contact 001')
+            ->assertJsonPath('data.contacts.0.circles.0.name', 'Work')
+            ->assertJsonPath('data.contacts.109.full_name', 'Directory Contact 110');
+
+        $this->withToken($token)->getJson('/api/v1/contacts/options?q=SpecialSearchCo')
+            ->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonCount(1, 'data.contacts')
+            ->assertJsonPath('data.contacts.0.full_name', 'Directory Contact 110');
     }
 }

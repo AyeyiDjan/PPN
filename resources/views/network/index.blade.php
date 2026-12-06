@@ -9,6 +9,9 @@
         $relationships = $networkPayload['relationships'] ?? [];
         $ownerLinks = $networkPayload['owner_links'] ?? [];
         $owner = $networkPayload['owner'] ?? [];
+        $relationshipTypes = $networkPayload['relationship_types'] ?? [];
+        $catalogLabels = collect($relationshipTypes)->pluck('forward_label')->map(fn ($l) => mb_strtolower((string) $l))->all();
+        $totalLinksCount = count($relationships) + count($ownerLinks);
 
         // Compute direct connection degree per contact (including owner links) for the overview panel
         $degreeMap = [];
@@ -37,8 +40,57 @@
         foreach ($circles as $circle) {
             $circleName = $circle['name'];
             $circleCounts[$circleName] = $contacts->filter(function ($c) use ($circleName) {
-                return in_array($circleName, $c['circles'] ?? [$c['circle']], true);
+                $memberCircles = $c['circles'] ?? (!empty($c['circle']) ? [$c['circle']] : []);
+
+                return in_array($circleName, $memberCircles, true);
             })->count();
+        }
+
+        $tableRows = [];
+        foreach ($ownerLinks as $ol) {
+            $personB = $contacts[$ol['contact_id']] ?? null;
+            if (!$personB) {
+                continue;
+            }
+            $tableRows[] = [
+                'edge_id' => $ol['id'],
+                'relationship_id' => $ol['relationship_id'] ?? null,
+                'from_id' => 'owner',
+                'to_id' => $ol['contact_id'],
+                'from_name' => 'You (' . ($owner['name'] ?? 'Owner') . ')',
+                'from_sub' => 'Network Owner',
+                'from_avatar' => $owner['avatar'] ?? asset('assets/images/default-avatar.svg'),
+                'to_name' => $personB['name'],
+                'to_sub' => $personB['circle'] ?: 'Contact',
+                'to_avatar' => $personB['avatar'],
+                'category' => $ol['category'],
+                'label' => $ol['label'],
+                'reciprocal' => $ol['reciprocal'] ?? $ol['label'],
+                'note' => $ol['note'] ?? '',
+            ];
+        }
+        foreach ($relationships as $rel) {
+            $personA = $contacts[$rel['from']] ?? null;
+            $personB = $contacts[$rel['to']] ?? null;
+            if (!$personA || !$personB) {
+                continue;
+            }
+            $tableRows[] = [
+                'edge_id' => 'rel-' . $rel['id'],
+                'relationship_id' => $rel['id'],
+                'from_id' => $rel['from'],
+                'to_id' => $rel['to'],
+                'from_name' => $personA['name'],
+                'from_sub' => $personA['circle'] ?: 'Contact',
+                'from_avatar' => $personA['avatar'],
+                'to_name' => $personB['name'],
+                'to_sub' => $personB['circle'] ?: 'Contact',
+                'to_avatar' => $personB['avatar'],
+                'category' => $rel['category'],
+                'label' => $rel['label'],
+                'reciprocal' => $rel['reciprocal'] ?? $rel['label'],
+                'note' => $rel['note'] ?? '',
+            ];
         }
 
         $headerActions = '<div class="d-flex flex-wrap gap-2">'
@@ -55,6 +107,8 @@
         'actionHtml' => $headerActions,
     ])
 
+    <div id="network-page-alert" class="alert d-none mb-4" role="alert"></div>
+
     <!-- START: View Tabs (Interactive Map vs Relationships Table) -->
     <div class="ppn-tabs mb-4" role="tablist" aria-label="Network Map Views">
         <button type="button" class="ppn-tab-link active" id="tab-network-map"
@@ -68,7 +122,7 @@
             role="tab" aria-controls="pane-network-table" aria-selected="false">
             <i class="bi bi-table"></i>
             <span>Relationships Table</span>
-            <span class="badge-table pending ms-1">{{ count($relationships) }}</span>
+            <span class="badge-table pending ms-1" id="network-table-count">{{ $totalLinksCount }}</span>
         </button>
     </div>
 
@@ -88,10 +142,10 @@
         <div class="row g-2 align-items-end">
             <div class="col-12 col-md-4">
                 <label for="pathfinder-from" class="form-label-custom">From</label>
-                <select id="pathfinder-from" class="form-select-custom">
+                <select id="pathfinder-from" class="form-select-custom" data-searchable-select data-search-placeholder="Search person...">
                     <option value="owner" selected>You ({{ $owner['name'] ?? 'Owner' }})</option>
                     @foreach ($contacts as $person)
-                        <option value="{{ $person['id'] }}">{{ $person['name'] }} ({{ $person['circle'] }})</option>
+                        <option value="{{ $person['id'] }}">{{ $person['name'] }}{{ !empty($person['circle']) ? ' (' . $person['circle'] . ')' : '' }}</option>
                     @endforeach
                 </select>
             </div>
@@ -104,10 +158,10 @@
 
             <div class="col-12 col-md-4">
                 <label for="pathfinder-to" class="form-label-custom">To</label>
-                <select id="pathfinder-to" class="form-select-custom">
+                <select id="pathfinder-to" class="form-select-custom" data-searchable-select data-search-placeholder="Search person...">
                     <option value="owner">You ({{ $owner['name'] ?? 'Owner' }})</option>
                     @foreach ($contacts as $person)
-                        <option value="{{ $person['id'] }}" @selected((int) $person['id'] === 6)>{{ $person['name'] }} ({{ $person['circle'] }})</option>
+                        <option value="{{ $person['id'] }}" @selected($loop->first)>{{ $person['name'] }}{{ !empty($person['circle']) ? ' (' . $person['circle'] . ')' : '' }}</option>
                     @endforeach
                 </select>
             </div>
@@ -134,16 +188,17 @@
             <div class="card border-light shadow-sm p-3 p-md-4 h-100 mb-0">
                 <!-- Toolbar -->
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                    <div class="table-search-box" style="min-width: 220px;">
-                        <i class="bi bi-search table-search-icon"></i>
-                        <input type="text" id="network-node-search" class="table-search-input"
-                            list="network-node-datalist" placeholder="Jump to a person on map...">
-                        <datalist id="network-node-datalist">
-                            <option value="{{ $owner['name'] ?? 'You' }}">
+                    <div style="min-width: 240px; flex: 1 1 240px; max-width: 320px;">
+                        <select id="network-node-search" class="form-select-custom" data-searchable-select
+                            data-placeholder="Jump to a person on map..."
+                            data-search-placeholder="Search person on map..."
+                            aria-label="Jump to a person on map">
+                            <option value="">Jump to a person on map...</option>
+                            <option value="owner">You ({{ $owner['name'] ?? 'Owner' }})</option>
                             @foreach ($contacts as $person)
-                                <option value="{{ $person['name'] }}">
+                                <option value="{{ $person['id'] }}">{{ $person['name'] }}{{ !empty($person['circle']) ? ' (' . $person['circle'] . ')' : '' }}</option>
                             @endforeach
-                        </datalist>
+                        </select>
                     </div>
 
                     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -200,7 +255,7 @@
                     <div id="ppn-network-canvas" class="ppn-network-canvas" aria-label="Interactive Contact Network Map"></div>
 
                     <!-- Floating Legend Pill -->
-                    <div class="ppn-network-overlay ppn-network-legend d-none d-sm-flex flex-wrap align-items-center gap-3">
+                    <div class="ppn-network-overlay ppn-network-legend d-none d-sm-flex flex-wrap align-items-center gap-3" id="network-legend">
                         @foreach ($circles as $circle)
                             <div class="chart-legend-item">
                                 <span class="legend-dot" style="background-color: {{ $circle['color'] }};"></span>
@@ -216,7 +271,7 @@
                     <!-- Floating Stats Pill -->
                     <div class="ppn-network-overlay ppn-network-stats" id="network-stats-badge">
                         <i class="bi bi-diagram-3 text-muted-green me-1"></i>
-                        <span>{{ $contacts->count() + 1 }} nodes · {{ count($relationships) + count($ownerLinks) }} links</span>
+                        <span>{{ $contacts->count() + 1 }} nodes · {{ $totalLinksCount }} links</span>
                     </div>
                 </div>
             </div>
@@ -231,14 +286,16 @@
                     <div class="card alert-green-card ppn-network-compact-banner mb-3">
                         <div class="position-relative z-index-2">
                             <span class="alert-green-badge">Network Overview</span>
-                            <div class="alert-green-text mt-2 mb-1">
-                                {{ $contacts->count() }} contacts connected across {{ count($relationships) }} links
+                            <div class="alert-green-text mt-2 mb-1" id="network-overview-summary">
+                                {{ $contacts->count() }} {{ \Illuminate\Support\Str::plural('contact', $contacts->count()) }} connected across {{ $totalLinksCount }} {{ \Illuminate\Support\Str::plural('link', $totalLinksCount) }}
                             </div>
-                            @if ($topHubContact)
-                                <div class="alert-green-date mb-0">
-                                    Top connector: {{ $topHubContact['name'] }} ({{ $degreeMap[$topHubId] }} connections)
-                                </div>
-                            @endif
+                            <div class="alert-green-date mb-0" id="network-overview-top">
+                                @if ($topHubContact && ($degreeMap[$topHubId] ?? 0) > 0)
+                                    Top connector: {{ $topHubContact['name'] }} ({{ $degreeMap[$topHubId] }} {{ \Illuminate\Support\Str::plural('connection', $degreeMap[$topHubId]) }})
+                                @else
+                                    Link two people to map your first connection.
+                                @endif
+                            </div>
                         </div>
                         <svg class="alert-green-bg-shape" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <g transform="translate(50,50)">
@@ -258,9 +315,12 @@
                         <span class="text-muted-green small">Click to focus</span>
                     </div>
 
-                    <div class="transaction-list">
-                        @foreach ($topConnectedIds as $personId)
-                            @php $person = $contacts[$personId] ?? null; @endphp
+                    <div class="transaction-list" id="network-most-connected-list">
+                        @forelse ($topConnectedIds as $personId)
+                            @php
+                                $person = $contacts[$personId] ?? null;
+                                $subMeta = $person ? collect([$person['circle'] ?? '', $person['location'] ?? ''])->filter()->implode(' · ') : '';
+                            @endphp
                             @if ($person)
                                 <button type="button" class="transaction-item border-0 w-100 text-start"
                                     data-focus-node="{{ $person['id'] }}">
@@ -269,13 +329,17 @@
                                             class="table-user-avatar me-3" onerror="this.src='{{ asset('assets/images/default-avatar.svg') }}'">
                                         <div class="transaction-info">
                                             <div class="transaction-name">{{ $person['name'] }}</div>
-                                            <div class="transaction-date">{{ $person['circle'] }} · {{ $person['location'] }}</div>
+                                            <div class="transaction-date">{{ $subMeta ?: 'Contact' }}</div>
                                         </div>
                                     </div>
                                     <span class="badge-table success ms-2">{{ $degreeMap[$personId] }} links</span>
                                 </button>
                             @endif
-                        @endforeach
+                        @empty
+                            <div class="text-muted-green small py-2">
+                                No contacts in your network yet.
+                            </div>
+                        @endforelse
                     </div>
                 </div>
 
@@ -365,6 +429,7 @@
                         </button>
                         <button type="button" class="btn-custom btn-custom-outline-danger btn-custom-sm" id="inspector-edge-delete"
                             data-confirm-delete
+                            data-api-delete-kind="relationship"
                             data-confirm-title="Remove Relationship"
                             data-confirm-message="Remove this relationship link between both contacts?"
                             data-confirm-action="#">
@@ -413,82 +478,87 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach ($relationships as $rel)
+                    @forelse ($tableRows as $row)
                         @php
-                            $personA = $contacts[$rel['from']] ?? null;
-                            $personB = $contacts[$rel['to']] ?? null;
-                            $badgeClass = match ($rel['category']) {
+                            $badgeClass = match ($row['category']) {
                                 'Family' => 'success',
                                 'Professional' => 'pending',
                                 'Social' => 'success',
                                 default => 'pending',
                             };
+                            $isCatalogMatch = in_array(mb_strtolower((string) $row['label']), $catalogLabels, true);
                             $relEditFields = [
-                                'relationship_id' => $rel['id'],
-                                'contact_a_id' => $rel['from'],
-                                'contact_b_id' => $rel['to'],
-                                'relationship_type' => $rel['category'] === 'Custom' ? '__custom__' : $rel['label'],
-                                'custom_forward_label' => $rel['category'] === 'Custom' ? $rel['label'] : '',
-                                'custom_reciprocal_label' => $rel['category'] === 'Custom' ? $rel['reciprocal'] : '',
-                                'notes' => $rel['note'],
+                                'relationship_id' => $row['relationship_id'],
+                                'contact_a_id' => $row['from_id'],
+                                'contact_b_id' => $row['to_id'],
+                                'relationship_type' => $isCatalogMatch ? $row['label'] : '__custom__',
+                                'custom_forward_label' => $isCatalogMatch ? '' : $row['label'],
+                                'custom_reciprocal_label' => $isCatalogMatch ? '' : $row['reciprocal'],
+                                'notes' => $row['note'],
                             ];
                         @endphp
-                        @if ($personA && $personB)
-                            <tr data-rel-row>
-                                <td>
-                                    <div class="table-user-cell">
-                                        <img src="{{ $personA['avatar'] }}" alt="{{ $personA['name'] }}"
-                                            class="table-user-avatar" onerror="this.src='{{ asset('assets/images/default-avatar.svg') }}'">
-                                        <div>
-                                            <div class="table-user-name">{{ $personA['name'] }}</div>
-                                            <div class="table-user-sub">{{ $personA['circle'] }}</div>
-                                        </div>
+                        <tr data-rel-row>
+                            <td>
+                                <div class="table-user-cell">
+                                    <img src="{{ $row['from_avatar'] }}" alt="{{ $row['from_name'] }}"
+                                        class="table-user-avatar" onerror="this.src='{{ asset('assets/images/default-avatar.svg') }}'">
+                                    <div>
+                                        <div class="table-user-name">{{ $row['from_name'] }}</div>
+                                        <div class="table-user-sub">{{ $row['from_sub'] }}</div>
                                     </div>
-                                </td>
-                                <td>
-                                    <div class="fw-semibold text-main">{{ $rel['label'] }}</div>
-                                    @if ($rel['reciprocal'] !== $rel['label'])
-                                        <div class="text-muted-green small">Reciprocal: {{ $rel['reciprocal'] }}</div>
-                                    @endif
-                                </td>
-                                <td>
-                                    <div class="table-user-cell">
-                                        <img src="{{ $personB['avatar'] }}" alt="{{ $personB['name'] }}"
-                                            class="table-user-avatar" onerror="this.src='{{ asset('assets/images/default-avatar.svg') }}'">
-                                        <div>
-                                            <div class="table-user-name">{{ $personB['name'] }}</div>
-                                            <div class="table-user-sub">{{ $personB['circle'] }}</div>
-                                        </div>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="fw-semibold text-main">{{ $row['label'] }}</div>
+                                @if ($row['reciprocal'] !== $row['label'])
+                                    <div class="text-muted-green small">Reciprocal: {{ $row['reciprocal'] }}</div>
+                                @endif
+                            </td>
+                            <td>
+                                <div class="table-user-cell">
+                                    <img src="{{ $row['to_avatar'] }}" alt="{{ $row['to_name'] }}"
+                                        class="table-user-avatar" onerror="this.src='{{ asset('assets/images/default-avatar.svg') }}'">
+                                    <div>
+                                        <div class="table-user-name">{{ $row['to_name'] }}</div>
+                                        <div class="table-user-sub">{{ $row['to_sub'] }}</div>
                                     </div>
-                                </td>
-                                <td><span class="badge-table {{ $badgeClass }}">{{ $rel['category'] }}</span></td>
-                                <td class="text-muted-green small">{{ $rel['note'] }}</td>
-                                <td>
-                                    <div class="d-flex justify-content-center gap-1">
-                                        <button type="button" class="table-btn-action" data-focus-edge="rel-{{ $rel['id'] }}"
-                                            title="Focus on Network Map" aria-label="Focus on Network Map">
-                                            <i class="bi bi-crosshair"></i>
-                                        </button>
-                                        <button type="button" class="table-btn-action"
-                                            title="Edit relationship" aria-label="Edit relationship"
-                                            data-open-modal="#relationshipModal"
-                                            data-mode="edit"
-                                            data-fields='@json($relEditFields)'>
-                                            <i class="bi bi-pencil"></i>
-                                        </button>
-                                        <button type="button" class="table-btn-action delete"
-                                            title="Remove relationship" aria-label="Remove relationship"
-                                            data-confirm-delete
-                                            data-confirm-title="Remove Relationship"
-                                            data-confirm-message="Remove the {{ $rel['label'] }} link between {{ $personA['name'] }} and {{ $personB['name'] }}?"
-                                            data-confirm-action="#">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        @endif
-                    @endforeach
+                                </div>
+                            </td>
+                            <td><span class="badge-table {{ $badgeClass }}">{{ $row['category'] }}</span></td>
+                            <td class="text-muted-green small">{{ $row['note'] }}</td>
+                            <td>
+                                <div class="d-flex justify-content-center gap-1">
+                                    <button type="button" class="table-btn-action" data-focus-edge="{{ $row['edge_id'] }}"
+                                        title="Focus on Network Map" aria-label="Focus on Network Map">
+                                        <i class="bi bi-crosshair"></i>
+                                    </button>
+                                    <button type="button" class="table-btn-action"
+                                        title="Edit relationship" aria-label="Edit relationship"
+                                        data-open-modal="#relationshipModal"
+                                        data-mode="edit"
+                                        data-fields='@json($relEditFields)'>
+                                        <i class="bi bi-pencil"></i>
+                                    </button>
+                                    <button type="button" class="table-btn-action delete"
+                                        title="Remove relationship" aria-label="Remove relationship"
+                                        data-confirm-delete
+                                        data-confirm-title="Remove Relationship"
+                                        data-confirm-message="Remove the {{ $row['label'] }} link between {{ $row['from_name'] }} and {{ $row['to_name'] }}?"
+                                        data-confirm-action="#"
+                                        data-api-delete-url="/api/v1/relationships/{{ $row['relationship_id'] }}"
+                                        data-api-delete-kind="relationship">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6" class="text-center text-muted-green py-4">
+                                No relationships recorded yet. Click "Link Relationship" to connect two people.
+                            </td>
+                        </tr>
+                    @endforelse
                 </tbody>
             </table>
         </div>
@@ -504,5 +574,5 @@
 @push('scripts')
     <script id="ppn-network-data" type="application/json">@json($networkPayload)</script>
     <script src="{{ asset('assets/libs/vis-network/vis-network.min.js') }}"></script>
-    <script src="{{ asset('assets/js/ppn-network.js') }}"></script>
+    <script src="{{ asset('assets/js/ppn-network.js') }}?v={{ filemtime(public_path('assets/js/ppn-network.js')) }}"></script>
 @endpush

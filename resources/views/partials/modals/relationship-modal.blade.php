@@ -1,15 +1,9 @@
-@php
-  $contactsList = $ppn['contacts'] ?? [];
-  $relationshipGroups = $ppn['relationship_types'] ?? [];
-@endphp
-
 <!-- START: Link Relationship Modal -->
 <div class="modal fade ppn-modal" id="relationshipModal" tabindex="-1" aria-labelledby="relationshipModalTitle"
   aria-hidden="true" data-default-title="Link Relationship" data-edit-title="Edit Relationship"
   data-default-submit="Save Relationship" data-edit-submit="Update Relationship">
   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-    <form class="modal-content" action="{{ route('relationships.store') }}" method="POST">
-      @csrf
+    <form class="modal-content" id="relationshipModalForm" action="/api/v1/relationships" method="POST" novalidate>
       <input type="hidden" name="relationship_id" value="">
 
       <div class="modal-header">
@@ -19,43 +13,37 @@
           </span>
           <div>
             <h5 class="modal-title mb-0" id="relationshipModalTitle">Link Relationship</h5>
-            <span class="text-muted-green small">Create a bidirectional connection between two contacts.</span>
+            <span class="text-muted-green small">Create a bidirectional connection between two people.</span>
           </div>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="px-4">
+        <div id="relationship-modal-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
       </div>
 
       <div class="modal-body">
         <div class="row g-3">
           <div class="col-md-4">
             <label for="rel-contact-a" class="form-label-custom">Contact A <span class="text-danger">*</span></label>
-            <select id="rel-contact-a" name="contact_a_id" class="form-select-custom" required>
-              @foreach ($contactsList as $idx => $person)
-                <option value="{{ $person['id'] }}" @selected($idx === 0)>{{ $person['name'] }}</option>
-              @endforeach
+            <select id="rel-contact-a" name="contact_a_id" class="form-select-custom" data-searchable-select data-search-placeholder="Search person..." required>
+              <option value="" disabled selected>Loading people...</option>
             </select>
           </div>
 
           <div class="col-md-4">
             <label for="rel-type" class="form-label-custom">Is the… <span class="text-danger">*</span></label>
             <select id="rel-type" name="relationship_type" class="form-select-custom" required>
-              @foreach ($relationshipGroups as $groupLabel => $types)
-                <optgroup label="{{ $groupLabel }}">
-                  @foreach ($types as $type)
-                    <option value="{{ $type }}" @selected($type === 'Sibling')>{{ $type }}</option>
-                  @endforeach
-                </optgroup>
-              @endforeach
+              <option value="" disabled selected>Loading relationship types...</option>
               <option value="__custom__">Custom Relationship Label…</option>
             </select>
           </div>
 
           <div class="col-md-4">
             <label for="rel-contact-b" class="form-label-custom">Of Contact B <span class="text-danger">*</span></label>
-            <select id="rel-contact-b" name="contact_b_id" class="form-select-custom" required>
-              @foreach ($contactsList as $idx => $person)
-                <option value="{{ $person['id'] }}" @selected($idx === 1)>{{ $person['name'] }}</option>
-              @endforeach
+            <select id="rel-contact-b" name="contact_b_id" class="form-select-custom" data-searchable-select data-search-placeholder="Search person..." required>
+              <option value="" disabled selected>Loading people...</option>
             </select>
           </div>
 
@@ -64,7 +52,7 @@
             <div class="ppn-repeater-card">
               <div class="row g-3">
                 <div class="col-md-6">
-                  <label for="rel-custom-forward" class="form-label-custom">Forward Label (A → B)</label>
+                  <label for="rel-custom-forward" class="form-label-custom">Forward Label (A → B) <span class="text-danger">*</span></label>
                   <input type="text" id="rel-custom-forward" name="custom_forward_label"
                     class="form-control-custom" placeholder="e.g. Godparent">
                 </div>
@@ -82,7 +70,7 @@
             <div class="alert-custom alert-custom-info mb-0">
               <i class="bi bi-arrow-left-right alert-custom-icon"></i>
               <div class="alert-custom-content" id="rel-reciprocal-preview">
-                Chidi Nwosu will automatically be linked as the Sibling of Adaeze Okafor.
+                Select two people and a relationship type to preview the reciprocal link.
               </div>
             </div>
           </div>
@@ -97,7 +85,7 @@
 
       <div class="modal-footer">
         <button type="button" class="btn-custom btn-custom-light" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn-custom btn-custom-primary" data-modal-submit>
+        <button type="submit" class="btn-custom btn-custom-primary" id="relationship-modal-submit" data-modal-submit>
           <i class="bi bi-check-lg"></i> Save Relationship
         </button>
       </div>

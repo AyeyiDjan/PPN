@@ -190,8 +190,11 @@ class InteractionsApiTest extends TestCase
             ->assertOk()
             ->assertSee('Interaction Log')
             ->assertSee('id="interactions-page"', false)
+            ->assertSee('id="interactions-contact-filter" class="form-select-custom" data-searchable-select', false)
+            ->assertSee('id="interaction-contact" name="contact_id" class="form-select-custom" data-searchable-select', false)
             ->assertSee('id="interactionModalForm"', false)
             ->assertSee('id="interaction-modal-submit"', false)
+            ->assertSee('ppn-searchable-select.js')
             ->assertSee('ppn-interactions.js');
     }
 }

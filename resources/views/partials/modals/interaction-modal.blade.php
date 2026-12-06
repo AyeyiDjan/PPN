@@ -27,7 +27,7 @@
         <div class="row g-3">
           <div class="col-md-6">
             <label for="interaction-contact" class="form-label-custom">Contact <span class="text-danger">*</span></label>
-            <select id="interaction-contact" name="contact_id" class="form-select-custom" required>
+            <select id="interaction-contact" name="contact_id" class="form-select-custom" data-searchable-select data-search-placeholder="Search contacts..." required>
               <option value="" disabled selected>Loading contacts...</option>
             </select>
           </div>

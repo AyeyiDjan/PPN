@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Contact;
+use App\Services\NetworkMapService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -70,53 +71,11 @@ Route::post('/custom-fields', function (Request $request) {
 })->name('custom-fields.store');
 
 // Relationships, Network Map & Pathfinder
-Route::get('/network', function () {
-    $ppn = config('ppn');
-    $contacts = collect($ppn['contacts'] ?? [])->map(function (array $contact) {
-        $contact['avatar'] = asset($contact['avatar']);
-        $contact['edit_url'] = route('contacts.edit', $contact['id']);
-
-        return $contact;
-    })->values()->all();
-
-    $networkPayload = [
-        'owner' => [
-            'id' => 'owner',
-            'name' => $ppn['owner']['name'] ?? 'Owner',
-            'first_name' => $ppn['owner']['first_name'] ?? 'You',
-            'email' => $ppn['owner']['email'] ?? '',
-            'avatar' => asset($ppn['owner']['avatar'] ?? 'assets/images/default-avatar.svg'),
-            'settings_url' => null,
-        ],
-        'circles' => $ppn['circles'] ?? [],
-        'contacts' => $contacts,
-        'relationships' => $ppn['relationships'] ?? [],
-        'owner_links' => $ppn['owner_links'] ?? [],
-    ];
-
+Route::get('/network', function (Request $request, NetworkMapService $networkMapService) {
     return view('network.index', [
-        'networkPayload' => $networkPayload,
+        'networkPayload' => $networkMapService->buildPayload($request->user()),
     ]);
 })->name('network.index');
-
-Route::post('/relationships', function (Request $request) {
-    $request->validate([
-        'contact_a_id' => ['required'],
-        'contact_b_id' => ['required'],
-        'relationship_type' => ['required', 'string'],
-    ]);
-
-    return back()->with('success', 'Bidirectional relationship linked (UI preview).');
-})->name('relationships.store');
-
-Route::post('/relationship-types', function (Request $request) {
-    $validated = $request->validate([
-        'forward_label' => ['required', 'string', 'max:80'],
-        'reciprocal_label' => ['required', 'string', 'max:80'],
-    ]);
-
-    return back()->with('success', 'Relationship type "' . $validated['forward_label'] . ' / ' . $validated['reciprocal_label'] . '" saved (UI preview).');
-})->name('relationship-types.store');
 
 // Reminders, Reconnect Queue & Notifications
 Route::get('/reminders', function () {
@@ -214,15 +173,17 @@ Route::get('/notifications', function () {
 Route::get('/data', function () {
     return view('placeholder', [
         'title' => 'Import / Export',
-        'subtitle' => 'Bulk import from Google/Apple Contacts and full data export without vendor lock-in.',
+        'subtitle' => 'Bulk import from Excel, CSV, or Apple/Google vCard and export your contacts anytime without vendor lock-in.',
         'icon' => 'bi-arrow-down-up',
-        'description' => 'The full multi-step import wizard and JSON/CSV/vCard export tools are coming soon. Launch the bulk import modal below.',
+        'description' => 'Download a live spreadsheet template, import contacts from .xlsx/.csv/.vcf, or export your full contact directory below.',
         'breadcrumbs' => [
             ['label' => 'Home', 'url' => route('dashboard')],
             ['label' => 'Import / Export', 'url' => null],
         ],
         'actions' => [
-            ['label' => 'Import Contacts (.csv / .vcf)', 'modal' => '#importContactsModal', 'mode' => 'create', 'icon' => 'bi-file-earmark-arrow-up', 'variant' => 'btn-custom-primary'],
+            ['label' => 'Import Contacts (.xlsx / .csv / .vcf)', 'modal' => '#importContactsModal', 'mode' => 'create', 'icon' => 'bi-file-earmark-arrow-up', 'variant' => 'btn-custom-primary'],
+            ['label' => 'Export CSV (.csv)', 'url' => '/api/v1/contacts/export?format=csv', 'icon' => 'bi-filetype-csv', 'variant' => 'btn-custom-light'],
+            ['label' => 'Export vCard (.vcf)', 'url' => '/api/v1/contacts/export?format=vcf', 'icon' => 'bi-person-vcard', 'variant' => 'btn-custom-light'],
         ],
     ]);
 })->name('data.index');

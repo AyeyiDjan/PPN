@@ -397,9 +397,11 @@ class AuthApiTest extends TestCase
         ]);
 
         $login->assertOk()
-            ->assertCookie(ApiToken::COOKIE_NAME);
+            ->assertCookie(ApiToken::COOKIE_NAME)
+            ->assertCookie(ApiToken::CSRF_COOKIE_NAME);
 
         $cookieValue = $login->json('data.token');
+        $csrfValue = ApiToken::csrfTokenFor($cookieValue);
 
         // Authenticated cookie grants dashboard access with no-store cache headers
         $dashboard = $this->withUnencryptedCookie(ApiToken::COOKIE_NAME, $cookieValue)
@@ -415,6 +417,7 @@ class AuthApiTest extends TestCase
         // Locking session redirects / to /lock while allowing /lock
         $this->withCredentials()
             ->withUnencryptedCookie(ApiToken::COOKIE_NAME, $cookieValue)
+            ->withHeader(ApiToken::CSRF_HEADER_NAME, $csrfValue)
             ->postJson('/api/v1/auth/lock')
             ->assertOk();
 
@@ -429,6 +432,7 @@ class AuthApiTest extends TestCase
         // Unlocking restores dashboard access
         $this->withCredentials()
             ->withUnencryptedCookie(ApiToken::COOKIE_NAME, $cookieValue)
+            ->withHeader(ApiToken::CSRF_HEADER_NAME, $csrfValue)
             ->postJson('/api/v1/auth/unlock', ['password' => self::STRONG_PASSWORD])
             ->assertOk();
 
@@ -451,9 +455,11 @@ class AuthApiTest extends TestCase
 
         $this->withCredentials()
             ->withUnencryptedCookie(ApiToken::COOKIE_NAME, $freshToken)
+            ->withHeader(ApiToken::CSRF_HEADER_NAME, ApiToken::csrfTokenFor($freshToken))
             ->postJson('/api/v1/auth/logout')
             ->assertOk()
-            ->assertCookieExpired(ApiToken::COOKIE_NAME);
+            ->assertCookieExpired(ApiToken::COOKIE_NAME)
+            ->assertCookieExpired(ApiToken::CSRF_COOKIE_NAME);
 
         $this->withCredentials()
             ->withUnencryptedCookie(ApiToken::COOKIE_NAME, $freshToken)

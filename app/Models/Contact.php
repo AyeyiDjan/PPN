@@ -92,6 +92,18 @@ class Contact extends Model
             ->orderByDesc('id');
     }
 
+    public function outgoingRelationships(): HasMany
+    {
+        return $this->hasMany(Relationship::class, 'from_contact_id')
+            ->orderBy('id');
+    }
+
+    public function incomingRelationships(): HasMany
+    {
+        return $this->hasMany(Relationship::class, 'to_contact_id')
+            ->orderBy('id');
+    }
+
     public function photoUrl(): ?string
     {
         if (! empty($this->attributes['photo_url'])) {

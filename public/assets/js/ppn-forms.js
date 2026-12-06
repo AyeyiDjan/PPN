@@ -552,21 +552,34 @@ document.addEventListener('DOMContentLoaded', function () {
         'Close Friend': 'Close Friend',
         'Roommate': 'Roommate',
         'Neighbor': 'Neighbor',
-        'Introduced By': 'Referred',
-        'Referred By': 'Referred'
+        'Introduced By': 'Referred By',
+        'Referred By': 'Introduced By'
     };
 
     function updateRelationshipPreview() {
         if (!relContactA || !relContactB || !relType || !relPreview) return;
         const nameA = relContactA.options[relContactA.selectedIndex] ? relContactA.options[relContactA.selectedIndex].text : 'Contact A';
         const nameB = relContactB.options[relContactB.selectedIndex] ? relContactB.options[relContactB.selectedIndex].text : 'Contact B';
+        const selectedOption = relType.options[relType.selectedIndex] || null;
         const selectedType = relType.value;
 
         if (relCustomFields) {
             relCustomFields.hidden = selectedType !== '__custom__';
         }
 
-        let reciprocalLabel = reciprocalMap[selectedType] || selectedType;
+        if (!relContactA.value || !relContactB.value || !selectedType) {
+            relPreview.textContent = 'Select two people and a relationship type to preview the reciprocal link.';
+            return;
+        }
+
+        if (relContactA.value === relContactB.value) {
+            relPreview.textContent = 'Select two different people to create a relationship link.';
+            return;
+        }
+
+        let reciprocalLabel = (selectedOption && selectedOption.getAttribute('data-reciprocal'))
+            || reciprocalMap[selectedType]
+            || selectedType;
         if (selectedType === '__custom__') {
             const customRecip = relCustomReciprocal ? relCustomReciprocal.value.trim() : '';
             const customFwd = relCustomForward ? relCustomForward.value.trim() : '';
@@ -575,6 +588,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         relPreview.textContent = nameB + ' will automatically be linked as the ' + reciprocalLabel + ' of ' + nameA + '.';
     }
+    window.ppnUpdateRelationshipPreview = updateRelationshipPreview;
 
     [relContactA, relContactB, relType].forEach(function (el) {
         if (el) el.addEventListener('change', updateRelationshipPreview);
