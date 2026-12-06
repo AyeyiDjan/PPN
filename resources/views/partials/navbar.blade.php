@@ -1,4 +1,9 @@
 @php
+  $ownerUser = auth()->user();
+  $ownerName = $ownerUser?->name ?? $ppn['owner']['name'];
+  $ownerFirstName = explode(' ', trim($ownerName))[0] ?: $ppn['owner']['first_name'];
+  $defaultPersonAvatar = asset('assets/images/default-avatar.svg');
+  $ownerAvatar = !empty($ownerUser?->photo_url) ? $ownerUser->photo_url : $defaultPersonAvatar;
   $notifications = $ppn['notifications'] ?? [];
   $hasUnreadNotifications = collect($notifications)->contains('unread', true);
   $searchItems = collect($ppn['search_preview'] ?? [])->map(function ($item) {
@@ -115,19 +120,18 @@
     <div class="dropdown ms-2">
       <button class="navbar-profile-btn dropdown-toggle" type="button" data-bs-toggle="dropdown"
         aria-expanded="false" id="profile-dropdown">
-        <img src="{{ asset($ppn['owner']['avatar']) }}" alt="Profile Image" class="navbar-profile-img">
-        <span class="navbar-profile-name d-none d-md-inline">{{ $ppn['owner']['name'] }}</span>
+        <img src="{{ $ownerAvatar }}" alt="{{ $ownerName }}" class="navbar-profile-img"
+          onerror="this.src='{{ $defaultPersonAvatar }}'">
+        <span class="navbar-profile-name d-none d-md-inline">{{ $ownerName }}</span>
         <i class="bi bi-chevron-down navbar-profile-caret"></i>
       </button>
       <ul class="dropdown-menu dropdown-menu-end dropdown-menu-profile" aria-labelledby="profile-dropdown">
-        <li class="dropdown-header">Welcome, {{ $ppn['owner']['first_name'] }}</li>
-        <li><a class="dropdown-item" href="{{ route('settings.index') }}"><i class="bi bi-person"></i> My Profile</a></li>
-        <li><a class="dropdown-item" href="{{ route('settings.index') }}#security"><i class="bi bi-shield-lock"></i> Security &amp; 2FA</a></li>
+        <li class="dropdown-header">Welcome, {{ $ownerFirstName }}</li>
         <li><a class="dropdown-item" href="{{ route('lock') }}"><i class="bi bi-lock"></i> Lock Screen</a></li>
         <li>
           <hr class="dropdown-divider">
         </li>
-        <li><a class="dropdown-item text-danger" href="{{ route('login') }}"><i class="bi bi-box-arrow-right"></i>
+        <li><a class="dropdown-item text-danger" href="{{ route('login') }}" id="btn-logout" data-logout-url="/api/v1/auth/logout"><i class="bi bi-box-arrow-right"></i>
             Logout</a></li>
       </ul>
     </div>

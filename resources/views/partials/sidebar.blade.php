@@ -56,9 +56,9 @@
           </a>
         </li>
         <li class="sidebar-menu-item">
-          <a href="{{ route('activity.index') }}" class="sidebar-menu-link {{ request()->routeIs('activity.*') ? 'active' : '' }}" id="menu-activity" title="Activity Log">
+          <a href="{{ route('interactions.index') }}" class="sidebar-menu-link {{ request()->routeIs('interactions.*') ? 'active' : '' }}" id="menu-interactions" title="Interaction Log">
             <i class="bi bi-journal-text"></i>
-            <span>Activity Log</span>
+            <span>Interaction Log</span>
           </a>
         </li>
       </ul>
@@ -83,29 +83,25 @@
       </ul>
     </div>
 
-    <!-- Group: Account -->
-    <div class="sidebar-menu-section">
-      <div class="sidebar-menu-title">Account</div>
-      <ul class="sidebar-menu-list">
-        <li class="sidebar-menu-item">
-          <a href="{{ route('settings.index') }}" class="sidebar-menu-link {{ request()->routeIs('settings.*') ? 'active' : '' }}" id="menu-settings" title="Settings">
-            <i class="bi bi-gear-fill"></i>
-            <span>Settings</span>
-          </a>
-        </li>
-      </ul>
-    </div>
   </div>
 
+  @php
+    $sidebarOwner = auth()->user();
+    $sidebarOwnerName = $sidebarOwner?->name ?? $ppn['owner']['name'];
+    $sidebarOwnerEmail = $sidebarOwner?->email ?? $ppn['owner']['email'];
+    $defaultPersonAvatar = asset('assets/images/default-avatar.svg');
+    $sidebarOwnerAvatar = !empty($sidebarOwner?->photo_url) ? $sidebarOwner->photo_url : $defaultPersonAvatar;
+  @endphp
+
   <!-- Sidebar Profile Card (Dynamic Footer) -->
-  <a href="{{ route('settings.index') }}" class="sidebar-profile text-decoration-none" title="Account Settings">
-    <img src="{{ asset($ppn['owner']['avatar']) }}" alt="{{ $ppn['owner']['name'] }}" class="sidebar-profile-img"
-      onerror="this.src='{{ asset('assets/images/avatar.png') }}'">
+  <div class="sidebar-profile">
+    <img src="{{ $sidebarOwnerAvatar }}" alt="{{ $sidebarOwnerName }}" class="sidebar-profile-img"
+      onerror="this.src='{{ $defaultPersonAvatar }}'">
     <div class="sidebar-profile-info">
-      <div class="sidebar-profile-name">{{ $ppn['owner']['name'] }}</div>
-      <div class="sidebar-profile-email">{{ $ppn['owner']['email'] }}</div>
+      <div class="sidebar-profile-name">{{ $sidebarOwnerName }}</div>
+      <div class="sidebar-profile-email">{{ $sidebarOwnerEmail }}</div>
     </div>
-  </a>
+  </div>
 </div>
 <!-- ==========================================
        END: Sidebar Component

@@ -7,24 +7,236 @@ document.addEventListener('DOMContentLoaded', function () {
     // 1. Flatpickr Date & DateTime Pickers
     // -----------------------------------------------------------------
     if (typeof flatpickr !== 'undefined') {
+        function preventModalFocusSteal(fp) {
+            if (!fp || !fp.calendarContainer || fp.calendarContainer.dataset.ppnFocusGuarded === '1') return;
+            fp.calendarContainer.dataset.ppnFocusGuarded = '1';
+            fp.calendarContainer.addEventListener('focusin', function (event) {
+                event.stopPropagation();
+            });
+        }
+
+        function attachYearDropdown(fp) {
+            if (!fp || !fp.calendarContainer) return;
+            preventModalFocusSteal(fp);
+            const currentMonthEl = fp.calendarContainer.querySelector('.flatpickr-current-month');
+            const numWrapper = currentMonthEl ? currentMonthEl.querySelector('.numInputWrapper') : null;
+            if (!currentMonthEl || currentMonthEl.querySelector('.ppn-flatpickr-year-select')) return;
+
+            if (numWrapper) {
+                numWrapper.style.display = 'none';
+            }
+
+            const yearSelect = document.createElement('select');
+            yearSelect.className = 'ppn-flatpickr-year-select';
+            yearSelect.setAttribute('aria-label', 'Year');
+
+            const minYear = 1900;
+            const maxYear = new Date().getFullYear() + 20;
+            for (let y = minYear; y <= maxYear; y++) {
+                const opt = document.createElement('option');
+                opt.value = String(y);
+                opt.textContent = String(y);
+                yearSelect.appendChild(opt);
+            }
+
+            function syncYear() {
+                const targetYear = String(fp.currentYear);
+                if (!yearSelect.querySelector('option[value="' + targetYear + '"]')) {
+                    const opt = document.createElement('option');
+                    opt.value = targetYear;
+                    opt.textContent = targetYear;
+                    yearSelect.appendChild(opt);
+                }
+                yearSelect.value = targetYear;
+            }
+
+            yearSelect.addEventListener('mousedown', function (event) {
+                event.stopPropagation();
+            });
+            yearSelect.addEventListener('click', function (event) {
+                event.stopPropagation();
+            });
+            yearSelect.addEventListener('change', function () {
+                const parsed = parseInt(yearSelect.value, 10);
+                if (!Number.isNaN(parsed)) {
+                    fp.changeYear(parsed);
+                }
+            });
+
+            if (numWrapper && numWrapper.parentNode === currentMonthEl) {
+                numWrapper.insertAdjacentElement('afterend', yearSelect);
+            } else {
+                currentMonthEl.appendChild(yearSelect);
+            }
+
+            fp._syncYearSelect = syncYear;
+            syncYear();
+        }
+
+        function attachTimeDropdowns(fp) {
+            if (!fp || !fp.calendarContainer) return;
+            const timeWrap = fp.calendarContainer.querySelector('.flatpickr-time');
+            if (!timeWrap || timeWrap.querySelector('.ppn-flatpickr-time-selects')) return;
+
+            Array.from(timeWrap.children).forEach(function (child) {
+                child.style.display = 'none';
+            });
+
+            const container = document.createElement('div');
+            container.className = 'ppn-flatpickr-time-selects';
+
+            const hourSelect = document.createElement('select');
+            hourSelect.className = 'ppn-flatpickr-time-select';
+            hourSelect.setAttribute('aria-label', 'Hour');
+            for (let h = 1; h <= 12; h++) {
+                const opt = document.createElement('option');
+                opt.value = String(h);
+                opt.textContent = String(h).padStart(2, '0');
+                hourSelect.appendChild(opt);
+            }
+
+            const sep = document.createElement('span');
+            sep.className = 'ppn-flatpickr-time-sep';
+            sep.textContent = ':';
+
+            const minuteSelect = document.createElement('select');
+            minuteSelect.className = 'ppn-flatpickr-time-select';
+            minuteSelect.setAttribute('aria-label', 'Minute');
+            for (let m = 0; m < 60; m++) {
+                const opt = document.createElement('option');
+                opt.value = String(m);
+                opt.textContent = String(m).padStart(2, '0');
+                minuteSelect.appendChild(opt);
+            }
+
+            const periodSelect = document.createElement('select');
+            periodSelect.className = 'ppn-flatpickr-time-select';
+            periodSelect.setAttribute('aria-label', 'AM or PM');
+            ['AM', 'PM'].forEach(function (period) {
+                const opt = document.createElement('option');
+                opt.value = period;
+                opt.textContent = period;
+                periodSelect.appendChild(opt);
+            });
+
+            let isSyncingTime = false;
+
+            function syncTimeSelects() {
+                const base = fp.selectedDates && fp.selectedDates[0] ? fp.selectedDates[0] : new Date();
+                const hour24 = base.getHours();
+                const minute = base.getMinutes();
+                const period = hour24 >= 12 ? 'PM' : 'AM';
+                const hour12 = hour24 % 12 || 12;
+
+                hourSelect.value = String(hour12);
+                minuteSelect.value = String(minute);
+                periodSelect.value = period;
+            }
+
+            function applySelectedTime() {
+                if (isSyncingTime) return;
+                isSyncingTime = true;
+                try {
+                    const hour12 = parseInt(hourSelect.value, 10) || 12;
+                    const minute = parseInt(minuteSelect.value, 10) || 0;
+                    const period = periodSelect.value === 'PM' ? 'PM' : 'AM';
+
+                    let hour24 = hour12 % 12;
+                    if (period === 'PM') {
+                        hour24 += 12;
+                    }
+
+                    const base = fp.selectedDates && fp.selectedDates[0]
+                        ? new Date(fp.selectedDates[0].getTime())
+                        : new Date();
+                    base.setHours(hour24, minute, 0, 0);
+                    fp.setDate(base, true);
+                } finally {
+                    isSyncingTime = false;
+                }
+            }
+
+            [hourSelect, minuteSelect, periodSelect].forEach(function (sel) {
+                sel.addEventListener('mousedown', function (event) {
+                    event.stopPropagation();
+                });
+                sel.addEventListener('click', function (event) {
+                    event.stopPropagation();
+                });
+                sel.addEventListener('change', applySelectedTime);
+            });
+
+            container.appendChild(hourSelect);
+            container.appendChild(sep);
+            container.appendChild(minuteSelect);
+            container.appendChild(periodSelect);
+            timeWrap.appendChild(container);
+
+            fp._syncTimeSelects = syncTimeSelects;
+            syncTimeSelects();
+        }
+
+        function syncYearHook(_selectedDates, _dateStr, instance) {
+            if (instance && typeof instance._syncYearSelect === 'function') {
+                instance._syncYearSelect();
+            }
+        }
+
+        function syncTimeHook(_selectedDates, _dateStr, instance) {
+            if (instance && typeof instance._syncTimeSelects === 'function') {
+                instance._syncTimeSelects();
+            }
+        }
+
+        const yearHooks = {
+            onReady: function (_selectedDates, _dateStr, instance) {
+                attachYearDropdown(instance);
+            },
+            onOpen: syncYearHook,
+            onYearChange: syncYearHook,
+            onMonthChange: syncYearHook,
+            onValueUpdate: syncYearHook,
+        };
+
+        const dateTimeHooks = {
+            onReady: function (_selectedDates, _dateStr, instance) {
+                attachYearDropdown(instance);
+                attachTimeDropdowns(instance);
+            },
+            onOpen: function (selectedDates, dateStr, instance) {
+                syncYearHook(selectedDates, dateStr, instance);
+                syncTimeHook(selectedDates, dateStr, instance);
+            },
+            onChange: function (selectedDates, dateStr, instance) {
+                syncYearHook(selectedDates, dateStr, instance);
+                syncTimeHook(selectedDates, dateStr, instance);
+            },
+            onYearChange: syncYearHook,
+            onMonthChange: syncYearHook,
+            onValueUpdate: function (selectedDates, dateStr, instance) {
+                syncYearHook(selectedDates, dateStr, instance);
+                syncTimeHook(selectedDates, dateStr, instance);
+            },
+        };
+
         document.querySelectorAll('.ppn-datepicker').forEach(function (el) {
-            flatpickr(el, {
+            flatpickr(el, Object.assign({
                 dateFormat: 'Y-m-d',
                 altInput: true,
                 altFormat: 'F j, Y',
                 allowInput: true,
-            });
+            }, yearHooks));
         });
 
         document.querySelectorAll('.ppn-datetimepicker').forEach(function (el) {
-            flatpickr(el, {
+            flatpickr(el, Object.assign({
                 enableTime: true,
                 dateFormat: 'Y-m-d H:i',
                 altInput: true,
                 altFormat: 'F j, Y h:i K',
                 defaultDate: el.value || new Date(),
                 allowInput: true,
-            });
+            }, dateTimeHooks));
         });
     }
 
@@ -392,6 +604,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
             if (form) {
                 form.reset();
+                form.classList.remove('was-validated');
+                form.querySelectorAll('input[type="hidden"]').forEach(function (hiddenInput) {
+                    if (hiddenInput.name !== '_token' && hiddenInput.name !== '_method') {
+                        hiddenInput.value = '';
+                    }
+                });
+                modalEl.querySelectorAll('.alert-danger').forEach(function (alertEl) {
+                    alertEl.textContent = '';
+                    alertEl.classList.add('d-none');
+                });
                 modalEl.querySelectorAll('[data-dropzone-list]').forEach(function (listEl) {
                     while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
                 });
@@ -435,6 +657,8 @@ document.addEventListener('DOMContentLoaded', function () {
                                 } else {
                                     control.checked = Boolean(value);
                                 }
+                            } else if (control.type === 'color') {
+                                control.value = String(value || '#072f1f').toLowerCase();
                             } else {
                                 control.value = value;
                                 if (control._flatpickr) {
@@ -742,6 +966,10 @@ document.addEventListener('DOMContentLoaded', function () {
             avatarImg.className = 'ppn-wizard-summary-avatar';
             avatarImg.alt = fullName;
             avatarImg.src = wizPhotoPreview ? wizPhotoPreview.src : '';
+            avatarImg.onerror = function () {
+                const fallback = wizPhotoPreview ? wizPhotoPreview.getAttribute('data-default-src') : '';
+                if (fallback) avatarImg.src = fallback;
+            };
 
             const identityMeta = document.createElement('div');
             identityMeta.className = 'min-w-0';
@@ -809,8 +1037,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
             // 3. Circles, Tags & Cadence
             const circleSection = createSummarySection('Circles, Tags & Cadence', 3);
-            const circles = Array.from(wizardForm.querySelectorAll('input[name="circles[]"]:checked'))
-                .map(function (cb) { return cb.value; });
+            const circles = Array.from(wizardForm.querySelectorAll('input[name="circle_ids[]"]:checked, input[name="circles[]"]:checked'))
+                .map(function (cb) { return cb.dataset.circleName || cb.value; });
             const tags = Array.from(wizardForm.querySelectorAll('#wiz-tag-chips input[name="tags[]"]'))
                 .map(function (inp) { return inp.value; });
 
@@ -908,11 +1136,26 @@ document.addEventListener('DOMContentLoaded', function () {
                 stepCounter.textContent = 'Step ' + currentStep + ' of ' + totalSteps;
             }
 
+            const isEditMode = Boolean(
+                (wizardForm && wizardForm.querySelector('#wiz-contact-id')?.value.trim()) ||
+                (wizardModal.dataset.editingContactId || '').trim()
+            );
+
             if (btnCancel) btnCancel.hidden = currentStep !== 1;
             if (btnBack) btnBack.hidden = currentStep === 1;
-            if (btnSaveNow) btnSaveNow.hidden = currentStep === 1 || currentStep === totalSteps;
-            if (btnNext) btnNext.hidden = currentStep === totalSteps;
-            if (btnSaveAnother) btnSaveAnother.hidden = currentStep !== totalSteps;
+            if (btnSaveNow) {
+                btnSaveNow.hidden = isEditMode
+                    ? currentStep === totalSteps
+                    : (currentStep === 1 || currentStep === totalSteps);
+                btnSaveNow.classList.toggle('btn-custom-primary', isEditMode);
+                btnSaveNow.classList.toggle('btn-custom-light', !isEditMode);
+            }
+            if (btnNext) {
+                btnNext.hidden = currentStep === totalSteps;
+                btnNext.classList.toggle('btn-custom-secondary', isEditMode);
+                btnNext.classList.toggle('btn-custom-primary', !isEditMode);
+            }
+            if (btnSaveAnother) btnSaveAnother.hidden = isEditMode || currentStep !== totalSteps;
             if (btnSubmit) btnSubmit.hidden = currentStep !== totalSteps;
 
             if (currentStep === totalSteps) {
@@ -943,9 +1186,50 @@ document.addEventListener('DOMContentLoaded', function () {
         function resetWizard() {
             if (wizardForm) wizardForm.reset();
             clearFullNameError();
+            const wizContactId = wizardForm ? wizardForm.querySelector('#wiz-contact-id') : null;
+            if (wizContactId) wizContactId.value = '';
+            delete wizardModal.dataset.editingContactId;
+            const wizRemovePhotoFlag = wizardForm ? wizardForm.querySelector('#wiz-remove-photo-flag') : null;
+            if (wizRemovePhotoFlag) wizRemovePhotoFlag.value = '0';
+
+            const wizTitleEl = wizardModal.querySelector('#contactWizardModalTitle');
+            if (wizTitleEl) wizTitleEl.textContent = wizardModal.getAttribute('data-default-title') || 'Add New Contact';
+            const wizSubtitleEl = wizardModal.querySelector('#wiz-subtitle');
+            if (wizSubtitleEl) wizSubtitleEl.textContent = 'Step-by-step profile builder — only a name is required.';
+            const wizReviewQ = wizardModal.querySelector('#wiz-review-question');
+            if (wizReviewQ) wizReviewQ.textContent = 'Ready to add them to your network?';
+            if (btnSubmit) {
+                btnSubmit.textContent = '';
+                const sIcon = document.createElement('i');
+                sIcon.className = 'bi bi-check-lg';
+                btnSubmit.appendChild(sIcon);
+                btnSubmit.appendChild(document.createTextNode(' Save Contact'));
+            }
+            if (btnSaveNow) {
+                btnSaveNow.textContent = '';
+                const nIcon = document.createElement('i');
+                nIcon.className = 'bi bi-check2';
+                btnSaveNow.appendChild(nIcon);
+                btnSaveNow.appendChild(document.createTextNode(' Save Now'));
+            }
+
+            const wizApiError = wizardModal.querySelector('#wiz-api-error');
+            if (wizApiError) {
+                wizApiError.textContent = '';
+                wizApiError.classList.add('d-none');
+            }
 
             if (wizPhotoPreview) {
                 wizPhotoPreview.src = wizPhotoPreview.getAttribute('data-default-src') || '';
+            }
+            const wizPhotoUrl = wizardForm ? wizardForm.querySelector('#wiz-photo-url') : null;
+            if (wizPhotoUrl) {
+                wizPhotoUrl.value = '';
+                wizPhotoUrl.classList.remove('is-invalid-custom');
+            }
+            const wizPhotoUrlErr = wizardForm ? wizardForm.querySelector('#wiz-photo-url-error') : null;
+            if (wizPhotoUrlErr) {
+                wizPhotoUrlErr.hidden = true;
             }
             if (wizPhotoInput) {
                 wizPhotoInput.value = '';
@@ -1013,9 +1297,24 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         }
 
+        wizardModal.addEventListener('ppn:wizard-reset', function () {
+            resetWizard();
+        });
+
+        wizardModal.addEventListener('ppn:wizard-go-step', function (event) {
+            goToStep(event.detail || 1);
+        });
+
+        wizardModal.addEventListener('ppn:wizard-add-tag', function (event) {
+            if (event.detail) {
+                addWizTagChip(event.detail);
+            }
+        });
+
         wizardModal.addEventListener('show.bs.modal', function () {
-            if (skipNextReset) {
+            if (skipNextReset || wizardModal.dataset.skipNextReset === '1') {
                 skipNextReset = false;
+                delete wizardModal.dataset.skipNextReset;
                 return;
             }
             resetWizard();

@@ -1388,6 +1388,22 @@ body.sidebar-minimized .sidebar-profile {
     background: var(--bs-body-bg) !important;
 }
 
+.flatpickr-current-month select.ppn-flatpickr-year-select {
+    font-weight: 700 !important;
+    color: var(--text-main) !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: var(--radius-md) !important;
+    padding: 4px 6px !important;
+    font-size: 1.05rem !important;
+    cursor: pointer !important;
+    appearance: auto !important;
+}
+
+.flatpickr-current-month select.ppn-flatpickr-year-select:hover {
+    background: var(--bs-body-bg) !important;
+}
+
 .flatpickr-current-month input.cur-year {
     font-weight: 700 !important;
     color: var(--text-main) !important;
@@ -1402,9 +1418,49 @@ body.sidebar-minimized .sidebar-profile {
     background: var(--bs-body-bg) !important;
 }
 
-/* Hide default numeric scroll spinner arrows */
-.numInputWrapper span {
+/* Hide default numeric scroll spinner arrows in month header */
+.flatpickr-current-month .numInputWrapper span {
     display: none !important;
+}
+
+.flatpickr-time {
+    border-top: 1px solid var(--border-light) !important;
+    margin-top: 8px !important;
+    padding: 8px 6px 2px !important;
+    height: auto !important;
+    line-height: normal !important;
+}
+
+.ppn-flatpickr-time-selects {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+}
+
+.ppn-flatpickr-time-select {
+    font-weight: 700;
+    color: var(--text-main);
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+    padding: 5px 8px;
+    font-size: 0.9rem;
+    cursor: pointer;
+    appearance: auto;
+}
+
+.ppn-flatpickr-time-select:hover,
+.ppn-flatpickr-time-select:focus {
+    border-color: var(--brand-forest-medium);
+    outline: none;
+}
+
+.ppn-flatpickr-time-sep {
+    font-weight: 800;
+    color: var(--text-main);
+    font-size: 0.95rem;
 }
 
 /* Center navigation chevrons and style with hover circle */

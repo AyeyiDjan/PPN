@@ -1,0 +1,465 @@
+{
+  "info": {
+    "_postman_id": "a7d9b003-4431-42c2-910a-000300000001",
+    "name": "PPN API — 03 Contacts",
+    "description": "Contacts CRUD, full-text search, multi-criteria filtering, and encrypted photo APIs (FR-1.1 to FR-1.7, NFR-03). Requires bearer {{token}} from 01 Authentication.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Contacts CRUD",
+      "item": [
+        {
+          "name": "List Contacts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts"],
+              "query": [
+                { "key": "q", "value": "", "disabled": true },
+                { "key": "circle", "value": "Work", "disabled": true },
+                { "key": "tag", "value": "Investor", "disabled": true },
+                { "key": "location", "value": "London", "disabled": true },
+                { "key": "favorite", "value": "true", "disabled": true },
+                { "key": "sort", "value": "name_asc", "disabled": true },
+                { "key": "per_page", "value": "20", "disabled": true }
+              ]
+            },
+            "description": "Retrieve paginated contacts with optional full-text search and multi-criteria filtering."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Contacts retrieved.\",\n  \"data\": {\n    \"contacts\": [\n      {\n        \"id\": 1,\n        \"full_name\": \"Adaeze Okafor\",\n        \"nickname\": \"Ada\",\n        \"company\": \"Paystack Partners\",\n        \"job_title\": \"Product Lead\",\n        \"is_favorite\": true\n      }\n    ],\n    \"pagination\": {\n      \"current_page\": 1,\n      \"per_page\": 20,\n      \"total\": 1,\n      \"last_page\": 1\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create Contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (pm.response.code === 201 && json.data && json.data.contact) {",
+                  "  pm.environment.set('contact_id', String(json.data.contact.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Adaeze Okafor\",\n  \"nickname\": \"Ada\",\n  \"photo_url\": \"https://example.com/adaeze.jpg\",\n  \"gender\": \"Female\",\n  \"company\": \"Paystack Partners\",\n  \"job_title\": \"Product Lead\",\n  \"birthday\": \"1992-12-05\",\n  \"anniversary\": \"2020-08-14\",\n  \"bio\": \"Met at the Lagos Founders Dinner in 2019.\",\n  \"cadence_enabled\": true,\n  \"cadence_mode\": \"custom\",\n  \"cadence_days\": 30,\n  \"is_favorite\": true,\n  \"phones\": [\n    { \"type\": \"Mobile\", \"number\": \"+234 803 412 8890\", \"is_primary\": true },\n    { \"type\": \"WhatsApp\", \"number\": \"+234 803 412 8890\" }\n  ],\n  \"emails\": [\n    { \"type\": \"Personal\", \"address\": \"adaeze.okafor@example.com\", \"is_primary\": true }\n  ],\n  \"addresses\": [\n    {\n      \"label\": \"Home\",\n      \"street\": \"14 Adeola Odeku Street\",\n      \"city\": \"Lagos\",\n      \"state\": \"Lagos State\",\n      \"country\": \"Nigeria\",\n      \"postal_code\": \"101241\"\n    }\n  ],\n  \"socials\": {\n    \"linkedin\": \"https://linkedin.com/in/adaeze-okafor\",\n    \"x\": \"@adaezeokafor\"\n  },\n  \"custom_attributes\": [\n    { \"name\": \"Favorite Coffee\", \"value\": \"Iced oat flat white\" }\n  ],\n  \"tags\": [\"Investor\", \"Lagos\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts"]
+            },
+            "description": "Create a new contact and save contact_id into the environment."
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Contact created successfully.\",\n  \"data\": {\n    \"contact\": {\n      \"id\": 1,\n      \"full_name\": \"Adaeze Okafor\",\n      \"nickname\": \"Ada\",\n      \"quick_actions\": {\n        \"tel\": \"tel:+2348034128890\",\n        \"mailto\": \"mailto:adaeze.okafor@example.com\",\n        \"whatsapp\": \"https://wa.me/2348034128890\"\n      }\n    }\n  }\n}"
+            },
+            {
+              "name": "422 Validation Error",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Validation failed.\",\n  \"error_code\": \"VALIDATION_ERROR\",\n  \"errors\": {\n    \"full_name\": [\"The full name field is required.\"]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Single Contact",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts/{{contact_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts", "{{contact_id}}"]
+            },
+            "description": "Fetch full profile details for a contact by ID."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Contact retrieved.\",\n  \"data\": {\n    \"contact\": {\n      \"id\": 1,\n      \"full_name\": \"Adaeze Okafor\"\n    }\n  }\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Endpoint or resource not found.\",\n  \"error_code\": \"NOT_FOUND\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Contact (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Adaeze Okafor\",\n  \"nickname\": \"Ada\",\n  \"company\": \"Paystack Global\",\n  \"job_title\": \"VP Product\",\n  \"cadence_enabled\": true,\n  \"cadence_mode\": \"custom\",\n  \"cadence_days\": 14,\n  \"is_favorite\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts/{{contact_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts", "{{contact_id}}"]
+            },
+            "description": "Update an existing contact's details and any provided nested relations."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Contact updated successfully.\",\n  \"data\": {\n    \"contact\": {\n      \"id\": 1,\n      \"full_name\": \"Adaeze Okafor\",\n      \"company\": \"Paystack Global\",\n      \"job_title\": \"VP Product\"\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Partial Update Contact (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_favorite\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts/{{contact_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts", "{{contact_id}}"]
+            },
+            "description": "Partially update a contact without overwriting omitted nested fields."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Contact updated successfully.\",\n  \"data\": {\n    \"contact\": {\n      \"id\": 1,\n      \"is_favorite\": false\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Contact",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts/{{contact_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts", "{{contact_id}}"]
+            },
+            "description": "Delete a contact and its encrypted photo."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Contact deleted successfully.\",\n  \"data\": null\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Search & Filtering",
+      "item": [
+        {
+          "name": "Quick Search (Grouped)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts/search?q=Ada&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts", "search"],
+              "query": [
+                { "key": "q", "value": "Ada" },
+                { "key": "limit", "value": "10" }
+              ]
+            },
+            "description": "Instant global search returning matching contacts, circles, and tags."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Search results retrieved.\",\n  \"data\": {\n    \"contacts\": [\n      {\n        \"id\": 1,\n        \"full_name\": \"Adaeze Okafor\",\n        \"nickname\": \"Ada\",\n        \"location\": \"Lagos, Nigeria\"\n      }\n    ],\n    \"circles\": [],\n    \"tags\": [],\n    \"total\": 1\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Multi-Criteria Filter (Circle + Location)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts?circle=Work&location=London",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts"],
+              "query": [
+                { "key": "circle", "value": "Work" },
+                { "key": "location", "value": "London" }
+              ]
+            },
+            "description": "Filter contacts by circle name/slug and address location (FR-1.7)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Contact Photo",
+      "item": [
+        {
+          "name": "Upload Encrypted Photo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "photo",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts/{{contact_id}}/photo",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts", "{{contact_id}}", "photo"]
+            },
+            "description": "Upload or replace an encrypted contact profile photo (jpg, jpeg, png, webp up to 5MB)."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Contact photo uploaded successfully.\",\n  \"data\": {\n    \"contact\": {\n      \"id\": 1,\n      \"photo_url\": \"/api/v1/contacts/1/photo\"\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "View Decrypted Photo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts/{{contact_id}}/photo",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts", "{{contact_id}}", "photo"]
+            },
+            "description": "Stream the decrypted contact photograph binary."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Photo",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/contacts/{{contact_id}}/photo",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "contacts", "{{contact_id}}", "photo"]
+            },
+            "description": "Delete the contact's encrypted photograph."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Contact photo deleted successfully.\",\n  \"data\": {\n    \"contact\": {\n      \"id\": 1,\n      \"photo_url\": null\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

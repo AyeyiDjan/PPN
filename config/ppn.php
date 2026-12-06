@@ -6,10 +6,18 @@ return [
     'icon' => 'bi-asterisk',
 
     'owner' => [
-        'name' => 'Sylvester Eredire',
-        'first_name' => 'Sylvester',
-        'email' => 'sylvester@privatenetwork.local',
-        'avatar' => 'assets/images/avatar.png',
+        'name' => env('PPN_OWNER_NAME', 'Sylvester Eredire'),
+        'first_name' => explode(' ', (string) env('PPN_OWNER_NAME', 'Sylvester Eredire'))[0] ?: 'Sylvester',
+        'email' => env('PPN_OWNER_EMAIL', 'sylvester@privatenetwork.local'),
+        'avatar' => 'assets/images/default-avatar.svg',
+    ],
+
+    'auth' => [
+        'session_timeout_minutes' => (int) env('PPN_SESSION_TIMEOUT_MINUTES', 30),
+        'token_ttl_hours' => (int) env('PPN_TOKEN_TTL_HOURS', 24),
+        'remember_ttl_days' => (int) env('PPN_REMEMBER_TTL_DAYS', 30),
+        'min_session_timeout_minutes' => 5,
+        'max_session_timeout_minutes' => 1440,
     ],
 
     'reconnect_due_count' => 5,
@@ -83,13 +91,6 @@ return [
             'subtitle' => '28 contacts in location',
             'icon' => 'bi-geo-alt-fill',
             'route_name' => 'contacts.index',
-        ],
-        [
-            'group' => 'Notes',
-            'title' => 'Lagos product launch check-in',
-            'subtitle' => 'Note on Tunde Bakare · 2 days ago',
-            'icon' => 'bi-journal-text',
-            'route_name' => 'activity.index',
         ],
     ],
 

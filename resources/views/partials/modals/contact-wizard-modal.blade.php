@@ -1,18 +1,18 @@
 @php
-  $circlesList = $ppn['circles'] ?? [];
-  $tagsList = $ppn['tags'] ?? [];
   $customSuggestions = $ppn['custom_field_suggestions'] ?? [];
-  $defaultAvatar = asset('assets/images/avatar.png');
+  $defaultAvatar = asset('assets/images/default-avatar.svg');
 @endphp
 
 <!-- START: Add New Contact Query Wizard Modal -->
 <div class="modal fade ppn-modal" id="contactWizardModal" tabindex="-1" aria-labelledby="contactWizardModalTitle"
-  aria-hidden="true" data-default-title="Add New Contact" data-open-on-load="{{ session('open_contact_wizard') ? '1' : '0' }}">
+  aria-hidden="true" data-default-title="Add New Contact" data-edit-title="Edit Contact"
+  data-open-on-load="{{ session('open_contact_wizard') ? '1' : '0' }}"
+  data-edit-contact-id="{{ session('edit_contact_id', '') }}">
   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-    <form class="modal-content" id="contact-wizard-form" action="{{ route('contacts.store') }}" method="POST"
+    <form class="modal-content" id="contact-wizard-form" action="/api/v1/contacts" method="POST"
       enctype="multipart/form-data" novalidate>
-      @csrf
-      <input type="hidden" name="from_modal" value="1">
+      <input type="hidden" name="contact_id" id="wiz-contact-id" value="">
+      <input type="hidden" name="remove_photo" id="wiz-remove-photo-flag" value="0">
 
       <div class="modal-header">
         <div class="d-flex align-items-center gap-2">
@@ -21,7 +21,7 @@
           </span>
           <div>
             <h5 class="modal-title mb-0" id="contactWizardModalTitle">Add New Contact</h5>
-            <span class="text-muted-green small">Step-by-step profile builder — only a name is required.</span>
+            <span class="text-muted-green small" id="wiz-subtitle">Step-by-step profile builder — only a name is required.</span>
           </div>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -56,6 +56,11 @@
         </div>
       </div>
 
+      <div class="px-4">
+        <div id="wiz-api-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
+        <div id="wiz-api-success" class="alert alert-success d-none mt-3 mb-0" role="alert"></div>
+      </div>
+
       <div class="modal-body">
 
         <!-- STEP 1: Identity -->
@@ -67,18 +72,22 @@
 
           <div class="ppn-avatar-upload mb-3">
             <img src="{{ $defaultAvatar }}" alt="Contact photograph" class="ppn-avatar-preview"
-              id="wiz-photo-preview" data-default-src="{{ $defaultAvatar }}">
-            <div>
-              <div class="d-flex flex-wrap gap-2 mb-1">
-                <label for="wiz-photo-input" class="btn-custom btn-custom-light btn-custom-sm mb-0" style="cursor: pointer;">
-                  <i class="bi bi-camera"></i> Upload Photo
-                </label>
-                <button type="button" class="btn-custom btn-custom-outline-danger btn-custom-sm" id="wiz-photo-remove">
-                  <i class="bi bi-x-lg"></i> Remove
+              id="wiz-photo-preview" data-default-src="{{ $defaultAvatar }}"
+              onerror="this.src=this.getAttribute('data-default-src')||''">
+            <div class="flex-grow-1">
+              <label for="wiz-photo-url" class="form-label-custom">Profile Image URL</label>
+              <div class="input-group-custom mb-1">
+                <span class="input-group-text-custom"><i class="bi bi-image"></i></span>
+                <input type="url" id="wiz-photo-url" name="photo_url" class="form-control-custom"
+                  placeholder="https://example.com/photo.jpg">
+                <button type="button" class="btn-custom btn-custom-outline-danger btn-custom-sm rounded-0" id="wiz-photo-remove">
+                  <i class="bi bi-x-lg"></i> Clear
                 </button>
               </div>
-              <input type="file" accept="image/*" id="wiz-photo-input" name="photo" class="d-none">
-              <span class="text-muted-green small">JPG, PNG, or WebP. Encrypted at rest.</span>
+              <span class="text-muted-green small">Paste an external image URL (http/https) — no file upload needed.</span>
+              <div class="form-feedback-custom invalid-custom mt-1" id="wiz-photo-url-error" hidden>
+                <i class="bi bi-exclamation-circle-fill"></i> Please enter a valid direct image URL starting with http:// or https:// (base64 data: links are not supported).
+              </div>
             </div>
           </div>
 
@@ -327,16 +336,8 @@
           <!-- Circles Pill Grid -->
           <div class="mb-4">
             <label class="form-label-custom">Circles <span class="text-muted-green fw-normal">(select all that apply)</span></label>
-            <div class="ppn-circle-grid">
-              @foreach ($circlesList as $circle)
-                <label class="ppn-circle-pill" for="wiz-circle-{{ $circle['id'] }}">
-                  <input type="checkbox" name="circles[]" value="{{ $circle['name'] }}" id="wiz-circle-{{ $circle['id'] }}">
-                  <span class="legend-dot" style="background-color: {{ $circle['color'] }};"></span>
-                  <i class="bi {{ $circle['icon'] ?? 'bi-circle' }} ppn-circle-pill-icon"></i>
-                  <span class="ppn-circle-pill-name">{{ $circle['name'] }}</span>
-                  <span class="ppn-circle-pill-cadence">{{ $circle['cadence_days'] }}d</span>
-                </label>
-              @endforeach
+            <div class="ppn-circle-grid" id="wiz-circles-grid">
+              <div class="text-muted-green small">Loading circles from your database...</div>
             </div>
           </div>
 
@@ -356,12 +357,8 @@
 
             <div>
               <span class="text-muted-green small d-block mb-2">Quick suggestions:</span>
-              <div class="ppn-chip-group">
-                @foreach ($tagsList as $suggestion)
-                  <button type="button" class="ppn-chip border-1" data-wiz-tag-suggestion="{{ $suggestion }}">
-                    <i class="bi bi-plus"></i> {{ $suggestion }}
-                  </button>
-                @endforeach
+              <div class="ppn-chip-group" id="wiz-tag-suggestions">
+                <span class="text-muted-green small">Loading tags from your database...</span>
               </div>
             </div>
           </div>
@@ -533,7 +530,7 @@
         <!-- STEP 5: Review & Save -->
         <div class="ppn-wizard-panel" data-wizard-panel="5" hidden>
           <div class="mb-3">
-            <h6 class="ppn-wizard-question">Ready to add them to your network?</h6>
+            <h6 class="ppn-wizard-question" id="wiz-review-question">Ready to add them to your network?</h6>
             <p class="ppn-wizard-hint">Review what you entered below — click Edit on any section to jump back.</p>
           </div>
 
@@ -552,16 +549,16 @@
 
         <div class="d-flex flex-wrap align-items-center gap-2">
           <span class="text-muted-green small me-1" id="wiz-step-counter">Step 1 of 5</span>
-          <button type="submit" class="btn-custom btn-custom-light" id="wiz-btn-save-now" hidden>
+          <button type="button" class="btn-custom btn-custom-light" id="wiz-btn-save-now" data-wiz-submit="save-now" hidden>
             <i class="bi bi-check2"></i> Save Now
           </button>
           <button type="button" class="btn-custom btn-custom-primary" id="wiz-btn-next">
             Next <i class="bi bi-arrow-right"></i>
           </button>
-          <button type="submit" name="save_and_new" value="1" class="btn-custom btn-custom-secondary" id="wiz-btn-save-another" hidden>
+          <button type="button" name="save_and_new" value="1" class="btn-custom btn-custom-secondary" id="wiz-btn-save-another" data-wiz-submit="save-another" hidden>
             <i class="bi bi-person-plus"></i> Save &amp; Add Another
           </button>
-          <button type="submit" class="btn-custom btn-custom-primary" id="wiz-btn-submit" hidden>
+          <button type="button" class="btn-custom btn-custom-primary" id="wiz-btn-submit" data-wiz-submit="submit" hidden>
             <i class="bi bi-check-lg"></i> Save Contact
           </button>
         </div>

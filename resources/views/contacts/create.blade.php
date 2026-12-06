@@ -22,7 +22,9 @@
     @include('contacts.partials.form', [
         'isEdit' => false,
         'contact' => [],
-        'formAction' => route('contacts.store'),
+        'circlesList' => $circlesList ?? [],
+        'tagsList' => $tagsList ?? [],
+        'formAction' => '/api/v1/contacts',
         'formMethod' => 'POST',
     ])
 @endsection

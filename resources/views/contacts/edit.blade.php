@@ -16,7 +16,9 @@
     @include('contacts.partials.form', [
         'isEdit' => true,
         'contact' => $contact,
-        'formAction' => route('contacts.update', $contact['id'] ?? 1),
+        'circlesList' => $circlesList ?? [],
+        'tagsList' => $tagsList ?? [],
+        'formAction' => '/api/v1/contacts/' . ($contact['id'] ?? ''),
         'formMethod' => 'PUT',
     ])
 @endsection

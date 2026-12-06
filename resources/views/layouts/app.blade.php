@@ -63,6 +63,9 @@
   <script src="{{ asset('assets/js/dashboard.js') }}?v={{ filemtime(public_path('assets/js/dashboard.js')) }}"></script>
   <script src="{{ asset('assets/js/ppn-shell.js') }}?v={{ filemtime(public_path('assets/js/ppn-shell.js')) }}"></script>
   <script src="{{ asset('assets/js/ppn-forms.js') }}?v={{ filemtime(public_path('assets/js/ppn-forms.js')) }}"></script>
+  <script src="{{ asset('assets/js/ppn-circles-tags.js') }}?v={{ filemtime(public_path('assets/js/ppn-circles-tags.js')) }}"></script>
+  <script src="{{ asset('assets/js/ppn-contacts.js') }}?v={{ filemtime(public_path('assets/js/ppn-contacts.js')) }}"></script>
+  <script src="{{ asset('assets/js/ppn-interactions.js') }}?v={{ filemtime(public_path('assets/js/ppn-interactions.js')) }}"></script>
 
   @stack('scripts')
 </body>

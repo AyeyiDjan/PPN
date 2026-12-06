@@ -1,0 +1,724 @@
+{
+  "info": {
+    "_postman_id": "a7d9b001-4431-42c2-910a-000100000001",
+    "name": "PPN API — 01 Authentication",
+    "description": "Private Personal CRM & Network (PPN) Phase 1 Email & Password Authentication REST APIs (NFR-01, NFR-02). Import alongside ppn.postman_environment.json.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "health"]
+            },
+            "description": "Verify the API service is reachable and healthy."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Service healthy.\",\n  \"data\": {\n    \"app\": \"PPN\",\n    \"version\": \"v1\",\n    \"timestamp\": \"2026-12-05T22:00:00+00:00\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Public Auth",
+      "item": [
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (pm.response.code === 200 && json.data && json.data.token) {",
+                  "  pm.environment.set('token', json.data.token);",
+                  "  if (json.data.session && json.data.session.id) {",
+                  "    pm.environment.set('session_id', String(json.data.session.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{owner_email}}\",\n  \"password\": \"{{owner_password}}\",\n  \"remember\": false,\n  \"device_name\": \"Postman Desktop\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "login"]
+            },
+            "description": "Authenticate the single owner account via email and password and receive a bearer access token."
+          },
+          "response": [
+            {
+              "name": "200 OK (Authenticated)",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Authenticated successfully.\",\n  \"data\": {\n    \"token\": \"1|example_bearer_token\",\n    \"token_type\": \"Bearer\",\n    \"expires_at\": \"2026-12-06T22:00:00+00:00\",\n    \"session\": {\n      \"id\": 1,\n      \"name\": \"Postman Desktop\",\n      \"ip_address\": \"127.0.0.1\",\n      \"user_agent\": \"PostmanRuntime/7.43.0\",\n      \"remember\": false,\n      \"is_locked\": false,\n      \"locked_at\": null,\n      \"last_used_at\": \"2026-12-05T22:00:00+00:00\",\n      \"expires_at\": \"2026-12-06T22:00:00+00:00\",\n      \"created_at\": \"2026-12-05T22:00:00+00:00\",\n      \"is_current\": true\n    },\n    \"user\": {\n      \"id\": 1,\n      \"name\": \"Sylvester Eredire\",\n      \"email\": \"owner@example.com\",\n      \"session_timeout_minutes\": 30,\n      \"last_login_at\": \"2026-12-05T22:00:00+00:00\",\n      \"last_login_ip\": \"127.0.0.1\"\n    }\n  }\n}"
+            },
+            {
+              "name": "401 Invalid Credentials",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Invalid email or password.\",\n  \"error_code\": \"INVALID_CREDENTIALS\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Forgot Password",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{owner_email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/forgot-password",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "forgot-password"]
+            },
+            "description": "Send a password reset token to the owner email address."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"If that email matches the owner account, a password reset token has been sent.\",\n  \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Reset Password",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{owner_email}}\",\n  \"token\": \"{{reset_token}}\",\n  \"password\": \"NewStrong#Password456\",\n  \"password_confirmation\": \"NewStrong#Password456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/reset-password",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "reset-password"]
+            },
+            "description": "Reset owner password with token from email and revoke all existing API sessions."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Password has been reset successfully. Please sign in with your new password.\",\n  \"data\": null\n}"
+            },
+            {
+              "name": "422 Invalid Token",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"This password reset token is invalid.\",\n  \"error_code\": \"INVALID_RESET_TOKEN\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Session & Lock",
+      "item": [
+        {
+          "name": "Get Current User & Session (Me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/me",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "me"]
+            },
+            "description": "Fetch the authenticated owner profile and current session details. Works even while locked."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Authenticated user profile.\",\n  \"data\": {\n    \"user\": {\n      \"id\": 1,\n      \"name\": \"Sylvester Eredire\",\n      \"email\": \"owner@example.com\",\n      \"session_timeout_minutes\": 30\n    },\n    \"session\": {\n      \"id\": 1,\n      \"name\": \"Postman Desktop\",\n      \"is_locked\": false,\n      \"is_current\": true\n    }\n  }\n}"
+            },
+            {
+              "name": "401 Unauthenticated",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Authentication required.\",\n  \"error_code\": \"UNAUTHENTICATED\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Lock Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/lock",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "lock"]
+            },
+            "description": "Lock the current session. Subsequent protected requests return 423 SESSION_LOCKED until unlocked."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Session locked.\",\n  \"data\": {\n    \"session\": {\n      \"id\": 1,\n      \"is_locked\": true,\n      \"locked_at\": \"2026-12-05T22:05:00+00:00\",\n      \"is_current\": true\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Unlock Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"{{owner_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/unlock",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "unlock"]
+            },
+            "description": "Unlock the current locked session by confirming the owner password."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Session unlocked.\",\n  \"data\": {\n    \"session\": {\n      \"id\": 1,\n      \"is_locked\": false,\n      \"locked_at\": null,\n      \"is_current\": true\n    },\n    \"user\": {\n      \"id\": 1,\n      \"name\": \"Sylvester Eredire\",\n      \"email\": \"owner@example.com\"\n    }\n  }\n}"
+            },
+            {
+              "name": "401 Wrong Password",
+              "status": "Unauthorized",
+              "code": 401,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"The provided password is incorrect.\",\n  \"error_code\": \"INVALID_CREDENTIALS\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "List Active Sessions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/sessions",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "sessions"]
+            },
+            "description": "List all active bearer token sessions for the owner."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Active sessions retrieved.\",\n  \"data\": {\n    \"sessions\": [\n      {\n        \"id\": 1,\n        \"name\": \"Postman Desktop\",\n        \"ip_address\": \"127.0.0.1\",\n        \"is_locked\": false,\n        \"is_current\": true\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Revoke Session By ID",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/sessions/{{session_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "sessions", "{{session_id}}"]
+            },
+            "description": "Revoke a specific session token by ID."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Session revoked successfully.\",\n  \"data\": null\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Session not found.\",\n  \"error_code\": \"NOT_FOUND\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Logout Current Session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.environment.set('token', '');",
+                  "  pm.environment.set('session_id', '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/logout",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "logout"]
+            },
+            "description": "Revoke the current access token."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Logged out successfully.\",\n  \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "Logout All Sessions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const reqBody = pm.request.body && pm.request.body.raw ? JSON.parse(pm.request.body.raw) : {};",
+                  "  if (!reqBody.keep_current) {",
+                  "    pm.environment.set('token', '');",
+                  "    pm.environment.set('session_id', '');",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"keep_current\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/logout-all",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "logout-all"]
+            },
+            "description": "Revoke all access tokens (or keep the current token when keep_current=true)."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Sessions revoked successfully.\",\n  \"data\": {\n    \"revoked_count\": 2\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Profile & Security",
+      "item": [
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sylvester Eredire\",\n  \"email\": \"{{owner_email}}\",\n  \"current_password\": \"{{owner_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/profile",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "profile"]
+            },
+            "description": "Update owner name and email. current_password is required when changing email."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Profile updated successfully.\",\n  \"data\": {\n    \"user\": {\n      \"id\": 1,\n      \"name\": \"Sylvester Eredire\",\n      \"email\": \"owner@example.com\"\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{owner_password}}\",\n  \"password\": \"UpdatedStrong#Password789\",\n  \"password_confirmation\": \"UpdatedStrong#Password789\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/password",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "password"]
+            },
+            "description": "Change owner password (enforcing 12-char mixed-case, number & symbol policy) and revoke other active sessions."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Password updated successfully.\",\n  \"data\": {\n    \"revoked_other_sessions\": 0\n  }\n}"
+            },
+            {
+              "name": "422 Weak Password",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Validation failed.\",\n  \"error_code\": \"VALIDATION_ERROR\",\n  \"errors\": {\n    \"password\": [\n      \"The password field must be at least 12 characters.\"\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Session Timeout",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_timeout_minutes\": 45\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/auth/session-timeout",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "auth", "session-timeout"]
+            },
+            "description": "Configure automatic inactivity session timeout in minutes (5 to 1440)."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Session timeout updated.\",\n  \"data\": {\n    \"user\": {\n      \"id\": 1,\n      \"session_timeout_minutes\": 45\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

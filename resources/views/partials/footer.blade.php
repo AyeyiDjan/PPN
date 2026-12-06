@@ -12,7 +12,7 @@
       <li><a href="{{ route('dashboard') }}" class="footer-link">Home</a></li>
       <li><a href="{{ route('contacts.index') }}" class="footer-link">Contacts</a></li>
       <li><a href="{{ route('reminders.index') }}" class="footer-link">Reminders</a></li>
-      <li><a href="{{ route('settings.index') }}" class="footer-link">Private <span class="status-dot"></span></a></li>
+      <li><span class="footer-link">Private <span class="status-dot"></span></span></li>
     </ul>
   </div>
 </footer>

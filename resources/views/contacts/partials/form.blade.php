@@ -1,32 +1,37 @@
 @php
   $contact = $contact ?? [];
   $isEdit = $isEdit ?? false;
-  $circlesList = $ppn['circles'] ?? [];
-  $tagsList = $ppn['tags'] ?? [];
+  $circlesList = $circlesList ?? [];
+  $tagsList = $tagsList ?? [];
   $customSuggestions = $ppn['custom_field_suggestions'] ?? [];
 
-  $defaultAvatar = asset('assets/images/avatar.png');
-  $photoUrl = !empty($contact['photo']) ? asset($contact['photo']) : $defaultAvatar;
+  $defaultAvatar = asset('assets/images/default-avatar.svg');
+  $photoUrl = !empty($contact['photo_url'])
+      ? $contact['photo_url']
+      : (!empty($contact['photo']) ? asset($contact['photo']) : $defaultAvatar);
 
-  $selectedCircles = old('circles', $contact['circles'] ?? []);
+  $selectedCircleIds = array_map('intval', old('circle_ids', $contact['circle_ids'] ?? []));
   $selectedTags = old('tags', $contact['tags'] ?? []);
-  $phones = old('phones', $contact['phones'] ?? [['type' => 'Mobile', 'number' => '']]);
-  $emails = old('emails', $contact['emails'] ?? [['type' => 'Personal', 'address' => '']]);
-  $addresses = old('addresses', $contact['addresses'] ?? [['label' => 'Home', 'street' => '', 'city' => '', 'state' => '', 'country' => '', 'postal_code' => '']]);
+  $phones = old('phones', !empty($contact['phones']) ? $contact['phones'] : [['type' => 'Mobile', 'number' => '']]);
+  $emails = old('emails', !empty($contact['emails']) ? $contact['emails'] : [['type' => 'Personal', 'address' => '']]);
+  $addresses = old('addresses', !empty($contact['addresses']) ? $contact['addresses'] : [['label' => 'Home', 'street' => '', 'city' => '', 'state' => '', 'country' => '', 'postal_code' => '']]);
   $socials = old('socials', $contact['socials'] ?? []);
   $extraSocials = old('extra_socials', $contact['extra_socials'] ?? []);
-  $customAttributes = old('custom_attributes', $contact['custom_attributes'] ?? [['name' => '', 'value' => '']]);
+  $customAttributes = old('custom_attributes', !empty($contact['custom_attributes']) ? $contact['custom_attributes'] : [['name' => '', 'value' => '']]);
 
   $cadenceEnabled = old('cadence_enabled', $contact['cadence_enabled'] ?? true);
   $cadenceDays = (string) old('cadence_days', $contact['cadence_days'] ?? 'circle_default');
   $cadenceCustomDays = old('cadence_custom_days', $contact['cadence_custom_days'] ?? '');
 @endphp
 
-<form action="{{ $formAction }}" method="POST" enctype="multipart/form-data" id="contact-form" class="pb-2">
-  @csrf
-  @if ($isEdit)
-    @method('PUT')
-  @endif
+<form action="{{ $formAction }}" method="POST" enctype="multipart/form-data" id="contact-form"
+  data-contact-id="{{ $contact['id'] ?? '' }}"
+  data-is-edit="{{ $isEdit ? '1' : '0' }}"
+  data-redirect-url="{{ route('contacts.index') }}"
+  class="pb-2" novalidate>
+  <input type="hidden" name="remove_photo" id="contact-remove-photo-flag" value="0">
+
+  <div id="contact-form-error" class="alert alert-danger d-none mb-3" role="alert"></div>
 
   <div class="row g-4 mb-4">
 
@@ -40,18 +45,20 @@
         <!-- Profile Photograph -->
         <div class="ppn-avatar-upload mb-4">
           <img src="{{ $photoUrl }}" alt="Contact photograph" class="ppn-avatar-preview"
-            id="contact-photo-preview" data-default-src="{{ $defaultAvatar }}">
-          <div>
-            <div class="d-flex flex-wrap gap-2 mb-1">
-              <label for="contact-photo-input" class="btn-custom btn-custom-light btn-custom-sm mb-0" style="cursor: pointer;">
-                <i class="bi bi-camera"></i> Upload Photo
-              </label>
-              <button type="button" class="btn-custom btn-custom-outline-danger btn-custom-sm" id="contact-photo-remove">
-                <i class="bi bi-x-lg"></i> Remove
+            id="contact-photo-preview" data-default-src="{{ $defaultAvatar }}"
+            onerror="this.src=this.getAttribute('data-default-src')||''">
+          <div class="flex-grow-1">
+            <label for="contact-photo-url" class="form-label-custom">Profile Image URL</label>
+            <div class="input-group-custom mb-1">
+              <span class="input-group-text-custom"><i class="bi bi-image"></i></span>
+              <input type="url" id="contact-photo-url" name="photo_url" class="form-control-custom"
+                value="{{ old('photo_url', $contact['photo_url'] ?? '') }}"
+                placeholder="https://example.com/photo.jpg">
+              <button type="button" class="btn-custom btn-custom-outline-danger btn-custom-sm rounded-0" id="contact-photo-remove">
+                <i class="bi bi-x-lg"></i> Clear
               </button>
             </div>
-            <input type="file" accept="image/*" id="contact-photo-input" name="photo" class="d-none">
-            <span class="text-muted-green small">JPG, PNG, or WebP. Encrypted at rest.</span>
+            <span class="text-muted-green small">Paste an external image URL (http/https) — no file upload needed.</span>
           </div>
         </div>
 
@@ -151,22 +158,24 @@
         </div>
 
         <label class="form-label-custom">Circles <span class="text-muted-green fw-normal">(select all that apply)</span></label>
-        <div class="row g-2 mb-4">
-          @foreach ($circlesList as $circle)
+        <div class="row g-2 mb-4" id="contact-circles-list">
+          @forelse ($circlesList as $circle)
             <div class="col-6">
               <div class="form-check-custom mb-0">
                 <input class="form-check-input-custom" type="checkbox"
-                  name="circles[]"
-                  value="{{ $circle['name'] }}"
+                  name="circle_ids[]"
+                  value="{{ $circle['id'] }}"
                   id="circle-opt-{{ $circle['id'] }}"
-                  @checked(in_array($circle['name'], $selectedCircles, true))>
+                  @checked(in_array((int) $circle['id'], $selectedCircleIds, true))>
                 <label class="form-check-label d-inline-flex align-items-center gap-2" for="circle-opt-{{ $circle['id'] }}">
                   <span class="legend-dot" style="background-color: {{ $circle['color'] }};"></span>
                   <span>{{ $circle['name'] }}</span>
                 </label>
               </div>
             </div>
-          @endforeach
+          @empty
+            <div class="col-12 text-muted-green small">No circles created yet. Click "+ Circle" above to add one.</div>
+          @endforelse
         </div>
 
         <label for="contact-tag-input" class="form-label-custom">Tags</label>
@@ -191,12 +200,15 @@
 
         <div>
           <span class="text-muted-green small d-block mb-2">Quick suggestions:</span>
-          <div class="ppn-chip-group">
-            @foreach ($tagsList as $suggestion)
-              <button type="button" class="ppn-chip border-1" data-tag-suggestion="{{ $suggestion }}">
-                <i class="bi bi-plus"></i> {{ $suggestion }}
+          <div class="ppn-chip-group" id="contact-tag-suggestions">
+            @forelse ($tagsList as $suggestion)
+              <button type="button" class="ppn-chip border-1" data-tag-suggestion="{{ $suggestion['name'] }}">
+                <span class="legend-dot" style="background-color: {{ $suggestion['color'] }};"></span>
+                <span>{{ $suggestion['name'] }}</span>
               </button>
-            @endforeach
+            @empty
+              <span class="text-muted-green small">No saved tags yet. Type a tag above or click "+ Tag".</span>
+            @endforelse
           </div>
         </div>
       </div>

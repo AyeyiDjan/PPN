@@ -266,7 +266,7 @@
                                     data-focus-node="{{ $person['id'] }}">
                                     <div class="d-flex align-items-center min-w-0">
                                         <img src="{{ $person['avatar'] }}" alt="{{ $person['name'] }}"
-                                            class="table-user-avatar me-3" onerror="this.src='{{ asset('assets/images/avatar.png') }}'">
+                                            class="table-user-avatar me-3" onerror="this.src='{{ asset('assets/images/default-avatar.svg') }}'">
                                         <div class="transaction-info">
                                             <div class="transaction-name">{{ $person['name'] }}</div>
                                             <div class="transaction-date">{{ $person['circle'] }} · {{ $person['location'] }}</div>
@@ -289,7 +289,7 @@
                     </div>
 
                     <div class="d-flex align-items-center gap-3 mb-3">
-                        <img src="{{ asset('assets/images/avatar.png') }}" alt="Selected contact"
+                        <img src="{{ asset('assets/images/default-avatar.svg') }}" alt="Selected contact"
                             class="ppn-inspector-avatar" id="inspector-node-avatar">
                         <div class="min-w-0">
                             <h5 class="fw-bold mb-0 text-truncate" id="inspector-node-name">Contact Name</h5>
@@ -438,7 +438,7 @@
                                 <td>
                                     <div class="table-user-cell">
                                         <img src="{{ $personA['avatar'] }}" alt="{{ $personA['name'] }}"
-                                            class="table-user-avatar" onerror="this.src='{{ asset('assets/images/avatar.png') }}'">
+                                            class="table-user-avatar" onerror="this.src='{{ asset('assets/images/default-avatar.svg') }}'">
                                         <div>
                                             <div class="table-user-name">{{ $personA['name'] }}</div>
                                             <div class="table-user-sub">{{ $personA['circle'] }}</div>
@@ -454,7 +454,7 @@
                                 <td>
                                     <div class="table-user-cell">
                                         <img src="{{ $personB['avatar'] }}" alt="{{ $personB['name'] }}"
-                                            class="table-user-avatar" onerror="this.src='{{ asset('assets/images/avatar.png') }}'">
+                                            class="table-user-avatar" onerror="this.src='{{ asset('assets/images/default-avatar.svg') }}'">
                                         <div>
                                             <div class="table-user-name">{{ $personB['name'] }}</div>
                                             <div class="table-user-sub">{{ $personB['circle'] }}</div>

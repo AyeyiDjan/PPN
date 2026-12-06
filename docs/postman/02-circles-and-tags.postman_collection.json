@@ -1,0 +1,485 @@
+{
+  "info": {
+    "_postman_id": "a7d9b002-4431-42c2-910a-000200000001",
+    "name": "PPN API — 02 Circles & Tags",
+    "description": "Circles and Tags CRUD & filtering REST APIs (FR-1.4, FR-3.2). Both use #RRGGBB hex colours without icons. Requires bearer {{token}} from 01 Authentication.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Circles",
+      "item": [
+        {
+          "name": "List Circles",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/circles",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "circles"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Retrieve all circles ordered by sort_order and name. Enable ?q= to filter."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Circles retrieved.\",\n  \"data\": {\n    \"circles\": [\n      {\n        \"id\": 1,\n        \"name\": \"Close Friends\",\n        \"slug\": \"close-friends\",\n        \"color\": \"#B4F105\",\n        \"cadence_days\": 30,\n        \"description\": \"Trusted inner circle friends to catch up with monthly.\",\n        \"sort_order\": 0\n      }\n    ],\n    \"total\": 1\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create Circle",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (pm.response.code === 201 && json.data && json.data.circle) {",
+                  "  pm.environment.set('circle_id', String(json.data.circle.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Close Friends\",\n  \"color\": \"#B4F105\",\n  \"cadence_days\": 30,\n  \"description\": \"Trusted inner circle friends to catch up with monthly.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/circles",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "circles"]
+            },
+            "description": "Create a new circle with a hex colour and save circle_id into the environment."
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Circle created successfully.\",\n  \"data\": {\n    \"circle\": {\n      \"id\": 1,\n      \"name\": \"Close Friends\",\n      \"slug\": \"close-friends\",\n      \"color\": \"#B4F105\",\n      \"cadence_days\": 30,\n      \"description\": \"Trusted inner circle friends to catch up with monthly.\",\n      \"sort_order\": 0\n    }\n  }\n}"
+            },
+            {
+              "name": "422 Duplicate Name",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Validation failed.\",\n  \"error_code\": \"VALIDATION_ERROR\",\n  \"errors\": {\n    \"name\": [\"The name has already been taken.\"]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Single Circle",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/circles/{{circle_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "circles", "{{circle_id}}"]
+            },
+            "description": "Fetch a single circle by ID."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Circle retrieved.\",\n  \"data\": {\n    \"circle\": {\n      \"id\": 1,\n      \"name\": \"Close Friends\",\n      \"slug\": \"close-friends\",\n      \"color\": \"#B4F105\"\n    }\n  }\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "status": "Not Found",
+              "code": 404,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Endpoint or resource not found.\",\n  \"error_code\": \"NOT_FOUND\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Circle",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Inner Circle\",\n  \"color\": \"#22C55E\",\n  \"cadence_days\": 14,\n  \"description\": \"Closest confidants to check in with every two weeks.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/circles/{{circle_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "circles", "{{circle_id}}"]
+            },
+            "description": "Update an existing circle by ID."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Circle updated successfully.\",\n  \"data\": {\n    \"circle\": {\n      \"id\": 1,\n      \"name\": \"Inner Circle\",\n      \"slug\": \"inner-circle\",\n      \"color\": \"#22C55E\",\n      \"cadence_days\": 14\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Circle",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/circles/{{circle_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "circles", "{{circle_id}}"]
+            },
+            "description": "Delete a circle by ID."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Circle deleted successfully.\",\n  \"data\": null\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Tags",
+      "item": [
+        {
+          "name": "List Tags",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/tags",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "tags"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "color",
+                  "value": "#22C55E",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Retrieve all tags ordered alphabetically. Enable ?q= or ?color= (#RRGGBB) to filter."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Tags retrieved.\",\n  \"data\": {\n    \"tags\": [\n      {\n        \"id\": 1,\n        \"name\": \"Investor\",\n        \"slug\": \"investor\",\n        \"color\": \"#22C55E\",\n        \"description\": \"Angel or institutional capital contacts.\"\n      }\n    ],\n    \"total\": 1\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create Tag",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (pm.response.code === 201 && json.data && json.data.tag) {",
+                  "  pm.environment.set('tag_id', String(json.data.tag.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Investor\",\n  \"color\": \"#22C55E\",\n  \"description\": \"Angel or institutional capital contacts.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/tags",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "tags"]
+            },
+            "description": "Create a new tag with a hex colour and save tag_id into the environment."
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Tag created successfully.\",\n  \"data\": {\n    \"tag\": {\n      \"id\": 1,\n      \"name\": \"Investor\",\n      \"slug\": \"investor\",\n      \"color\": \"#22C55E\",\n      \"description\": \"Angel or institutional capital contacts.\"\n    }\n  }\n}"
+            },
+            {
+              "name": "422 Duplicate Name",
+              "status": "Unprocessable Entity",
+              "code": 422,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"error\",\n  \"message\": \"Validation failed.\",\n  \"error_code\": \"VALIDATION_ERROR\",\n  \"errors\": {\n    \"name\": [\"The name has already been taken.\"]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Single Tag",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/tags/{{tag_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "tags", "{{tag_id}}"]
+            },
+            "description": "Fetch a single tag by ID."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Tag retrieved.\",\n  \"data\": {\n    \"tag\": {\n      \"id\": 1,\n      \"name\": \"Investor\",\n      \"slug\": \"investor\",\n      \"color\": \"#22C55E\"\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update Tag",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Seed Investor\",\n  \"color\": \"#072F1F\",\n  \"description\": \"Active pre-seed and seed backers.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/tags/{{tag_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "tags", "{{tag_id}}"]
+            },
+            "description": "Update an existing tag by ID."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Tag updated successfully.\",\n  \"data\": {\n    \"tag\": {\n      \"id\": 1,\n      \"name\": \"Seed Investor\",\n      \"slug\": \"seed-investor\",\n      \"color\": \"#072F1F\"\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete Tag",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{api_prefix}}/tags/{{tag_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["{{api_prefix}}", "tags", "{{tag_id}}"]
+            },
+            "description": "Delete a tag by ID."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"success\",\n  \"message\": \"Tag deleted successfully.\",\n  \"data\": null\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

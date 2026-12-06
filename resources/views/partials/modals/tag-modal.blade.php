@@ -3,8 +3,7 @@
   aria-hidden="true" data-default-title="New Tag" data-edit-title="Edit Tag"
   data-default-submit="Save Tag" data-edit-submit="Update Tag">
   <div class="modal-dialog modal-dialog-centered">
-    <form class="modal-content" action="{{ route('tags.store') }}" method="POST">
-      @csrf
+    <form class="modal-content" action="/api/v1/tags" method="POST" id="tagModalForm" novalidate>
       <input type="hidden" name="tag_id" value="">
 
       <div class="modal-header">
@@ -21,6 +20,8 @@
       </div>
 
       <div class="modal-body">
+        <div id="tag-modal-error" class="alert alert-danger d-none mb-3" role="alert"></div>
+
         <div class="mb-3">
           <label for="tag-name" class="form-label-custom">Tag Name <span class="text-danger">*</span></label>
           <input type="text" id="tag-name" name="name" class="form-control-custom"
@@ -28,13 +29,15 @@
         </div>
 
         <div class="mb-3">
-          <label for="tag-style" class="form-label-custom">Badge Colour</label>
-          <select id="tag-style" name="style" class="form-select-custom">
-            <option value="default">Neutral (Default)</option>
-            <option value="success">Green / Success</option>
-            <option value="pending">Amber / Highlight</option>
-            <option value="forest">Forest Dark</option>
-          </select>
+          <label for="tag-color" class="form-label-custom">Badge Colour</label>
+          <div class="d-flex align-items-center gap-2">
+            <input type="color" id="tag-color" name="color"
+              class="form-control form-control-color flex-shrink-0" value="#072f1f"
+              title="Choose tag badge colour">
+            <input type="text" id="tag-color-hex" class="form-control-custom font-monospace"
+              value="#072F1F" maxlength="7" pattern="^#[0-9A-Fa-f]{6}$"
+              aria-label="Tag hex colour" placeholder="#072F1F">
+          </div>
         </div>
 
         <div class="mb-0">

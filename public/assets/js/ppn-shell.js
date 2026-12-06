@@ -190,4 +190,28 @@ document.addEventListener('DOMContentLoaded', function () {
 
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
     });
+
+    // -----------------------------------------------------------------
+    // 4. API Logout Trigger
+    // -----------------------------------------------------------------
+    const logoutBtn = document.querySelector('#btn-logout');
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', async function (event) {
+            event.preventDefault();
+            const logoutUrl = logoutBtn.getAttribute('data-logout-url') || '/api/v1/auth/logout';
+            const redirectUrl = logoutBtn.getAttribute('href') || '/login';
+
+            try {
+                await fetch(logoutUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Accept': 'application/json',
+                    },
+                });
+            } finally {
+                window.location.href = redirectUrl;
+            }
+        });
+    }
 });

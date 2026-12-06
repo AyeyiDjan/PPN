@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Contact;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -9,27 +10,28 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-// Home Feed
-Route::view('/', 'dashboard')->name('dashboard');
+// Authentication & Lock Screen
+Route::view('/login', 'auth.login')->middleware('guest.web')->name('login');
 
-// Contacts & Global Search
-Route::get('/contacts', function () {
+Route::get('/lock', function () {
     return view('placeholder', [
-        'title' => 'Contacts',
-        'subtitle' => 'Browse, filter, and manage everyone in your private network.',
-        'icon' => 'bi-people-fill',
-        'description' => 'The full searchable Contacts directory is coming soon. Launch the step-by-step New Contact wizard modal or preview editing a contact below.',
+        'title' => 'Lock Screen',
+        'subtitle' => 'Quick session lock to keep your private network protected.',
+        'icon' => 'bi-lock-fill',
+        'description' => 'The Lock Screen is coming soon.',
         'breadcrumbs' => [
             ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Contacts', 'url' => null],
-        ],
-        'actions' => [
-            ['label' => 'New Contact', 'modal' => '#contactWizardModal', 'mode' => 'create', 'icon' => 'bi-person-plus-fill', 'variant' => 'btn-custom-primary'],
-            ['label' => 'Preview Edit Contact', 'url' => route('contacts.edit', 1), 'icon' => 'bi-pencil', 'variant' => 'btn-custom-secondary'],
-            ['label' => 'Import Contacts', 'modal' => '#importContactsModal', 'icon' => 'bi-file-earmark-arrow-up', 'variant' => 'btn-custom-light'],
+            ['label' => 'Lock Screen', 'url' => null],
         ],
     ]);
-})->name('contacts.index');
+})->middleware('auth.web:allow-locked')->name('lock');
+
+Route::middleware('auth.web')->group(function () {
+    // Home Feed
+    Route::view('/', 'dashboard')->name('dashboard');
+
+// Contacts & Global Search
+Route::view('/contacts', 'contacts.index')->name('contacts.index');
 
 Route::get('/search', function () {
     $q = request('q');
@@ -46,131 +48,20 @@ Route::get('/search', function () {
     ]);
 })->name('search');
 
-// Add & Edit Contact Forms + Preview Handlers
+// Add & Edit Contact Forms
 Route::get('/contacts/create', function () {
     return redirect()->route('contacts.index')->with('open_contact_wizard', true);
 })->name('contacts.create');
 
-Route::post('/contacts', function (Request $request) {
-    $validated = $request->validate([
-        'full_name' => ['required', 'string', 'max:255'],
-    ]);
+Route::get('/contacts/{contact}/edit', function (Contact $contact) {
+    return redirect()->route('contacts.index')->with('edit_contact_id', $contact->id);
+})->whereNumber('contact')->name('contacts.edit');
 
-    $message = 'Contact "' . $validated['full_name'] . '" saved (UI preview — database persistence will be wired in backend phase).';
-
-    if ($request->boolean('from_modal')) {
-        return back()
-            ->with('success', $message)
-            ->with('open_contact_wizard', $request->boolean('save_and_new'));
-    }
-
-    if ($request->boolean('save_and_new')) {
-        return redirect()->route('contacts.create')->with('success', $message);
-    }
-
-    return redirect()->route('contacts.index')->with('success', $message);
-})->name('contacts.store');
-
-Route::get('/contacts/{contact}/edit', function () {
-    return view('contacts.edit', [
-        'contact' => config('ppn.sample_edit_contact'),
-    ]);
-})->name('contacts.edit');
-
-Route::put('/contacts/{contact}', function (Request $request, int $contact) {
-    $validated = $request->validate([
-        'full_name' => ['required', 'string', 'max:255'],
-    ]);
-
-    return redirect()->route('contacts.edit', $contact)
-        ->with('success', 'Changes for "' . $validated['full_name'] . '" saved (UI preview).');
-})->name('contacts.update');
-
-// Activity Log & Interaction Notes
-Route::get('/activity', function () {
-    return view('placeholder', [
-        'title' => 'Activity Log',
-        'subtitle' => 'Chronological feed of interactions, notes, favors, gift ideas, and life updates.',
-        'icon' => 'bi-journal-text',
-        'description' => 'The full chronological interaction timeline and Activity Log table are coming soon. You can log or edit an interaction now.',
-        'breadcrumbs' => [
-            ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Activity Log', 'url' => null],
-        ],
-        'actions' => [
-            ['label' => 'Log Interaction', 'modal' => '#interactionModal', 'mode' => 'create', 'icon' => 'bi-journal-plus', 'variant' => 'btn-custom-primary'],
-            [
-                'label' => 'Preview Edit Interaction',
-                'modal' => '#interactionModal',
-                'mode' => 'edit',
-                'icon' => 'bi-pencil',
-                'variant' => 'btn-custom-secondary',
-                'fields' => [
-                    'contact_id' => 1,
-                    'type' => 'Meeting',
-                    'summary' => 'Coffee catch-up in Victoria Island',
-                    'notes' => 'Discussed Q1 product roadmap and shared intro to design lead.',
-                ],
-            ],
-        ],
-    ]);
-})->name('activity.index');
-
-Route::post('/interactions', function (Request $request) {
-    $request->validate([
-        'contact_id' => ['required'],
-        'type' => ['required', 'string'],
-        'occurred_at' => ['required', 'string'],
-        'notes' => ['required', 'string'],
-    ]);
-
-    return back()->with('success', 'Interaction logged (UI preview).');
-})->name('interactions.store');
+// Interaction Log
+Route::view('/interactions', 'interactions.index')->name('interactions.index');
 
 // Circles, Tags & Custom Fields
-Route::get('/circles', function () {
-    return view('placeholder', [
-        'title' => 'Circles & Tags',
-        'subtitle' => 'Organize your network into circles, custom tags, and reusable profile fields.',
-        'icon' => 'bi-tags-fill',
-        'description' => 'Circles & Tags management cards are coming soon. Launch any creation or edit modal below.',
-        'breadcrumbs' => [
-            ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Circles & Tags', 'url' => null],
-        ],
-        'actions' => [
-            ['label' => 'New Circle', 'modal' => '#circleModal', 'mode' => 'create', 'icon' => 'bi-collection', 'variant' => 'btn-custom-primary'],
-            [
-                'label' => 'Preview Edit Circle',
-                'modal' => '#circleModal',
-                'mode' => 'edit',
-                'icon' => 'bi-pencil',
-                'variant' => 'btn-custom-secondary',
-                'fields' => [
-                    'name' => 'Close Friends',
-                    'color' => '#B4F105',
-                    'icon' => 'bi-people-fill',
-                    'cadence_days' => '30',
-                    'description' => 'Trusted inner circle friends to catch up with monthly.',
-                ],
-            ],
-            ['label' => 'New Tag', 'modal' => '#tagModal', 'mode' => 'create', 'icon' => 'bi-tag', 'variant' => 'btn-custom-light'],
-            ['label' => 'Define Custom Attribute', 'modal' => '#customFieldModal', 'mode' => 'create', 'icon' => 'bi-sliders', 'variant' => 'btn-custom-light'],
-        ],
-    ]);
-})->name('circles.index');
-
-Route::post('/circles', function (Request $request) {
-    $validated = $request->validate(['name' => ['required', 'string', 'max:100']]);
-
-    return back()->with('success', 'Circle "' . $validated['name'] . '" saved (UI preview).');
-})->name('circles.store');
-
-Route::post('/tags', function (Request $request) {
-    $validated = $request->validate(['name' => ['required', 'string', 'max:80']]);
-
-    return back()->with('success', 'Tag "' . $validated['name'] . '" saved (UI preview).');
-})->name('tags.store');
+Route::view('/circles', 'circles.index')->name('circles.index');
 
 Route::post('/custom-fields', function (Request $request) {
     $validated = $request->validate(['label' => ['required', 'string', 'max:100']]);
@@ -194,8 +85,8 @@ Route::get('/network', function () {
             'name' => $ppn['owner']['name'] ?? 'Owner',
             'first_name' => $ppn['owner']['first_name'] ?? 'You',
             'email' => $ppn['owner']['email'] ?? '',
-            'avatar' => asset($ppn['owner']['avatar'] ?? 'assets/images/avatar.png'),
-            'settings_url' => route('settings.index'),
+            'avatar' => asset($ppn['owner']['avatar'] ?? 'assets/images/default-avatar.svg'),
+            'settings_url' => null,
         ],
         'circles' => $ppn['circles'] ?? [],
         'contacts' => $contacts,
@@ -340,41 +231,12 @@ Route::post('/data/import', function () {
     return back()->with('success', 'Import file uploaded for preview (UI preview).');
 })->name('data.import');
 
-// Settings, Security & Backups
-Route::get('/settings', function () {
-    return view('placeholder', [
-        'title' => 'Settings',
-        'subtitle' => 'Manage your profile, 2FA security, reminders, calendar feed, and backups.',
-        'icon' => 'bi-gear-fill',
-        'description' => 'Account profile, Two-Factor Authentication setup, session timeouts, and encrypted backup restore controls are coming soon.',
-        'breadcrumbs' => [
-            ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Settings', 'url' => null],
-        ],
-    ]);
-})->name('settings.index');
-
-// Authentication & Lock Screen
-Route::view('/login', 'auth.login')->name('login');
-
-Route::get('/lock', function () {
-    return view('placeholder', [
-        'title' => 'Lock Screen',
-        'subtitle' => 'Quick session lock to keep your private network protected.',
-        'icon' => 'bi-lock-fill',
-        'description' => 'The Lock Screen and Two-Factor Authentication challenge screens are coming soon.',
-        'breadcrumbs' => [
-            ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Lock Screen', 'url' => null],
-        ],
-    ]);
-})->name('lock');
-
-// Template Reference Routes (unlinked from sidebar; kept as live style guide)
-Route::prefix('_reference')->name('reference.')->group(function () {
-    Route::view('/tables', 'tables.basic')->name('tables');
-    Route::view('/forms', 'ui.forms')->name('forms');
-    Route::view('/buttons', 'ui.buttons')->name('buttons');
-    Route::view('/blank', 'pages.blank')->name('blank');
-    Route::view('/404', 'errors.404')->name('404');
+    // Template Reference Routes (unlinked from sidebar; kept as live style guide)
+    Route::prefix('_reference')->name('reference.')->group(function () {
+        Route::view('/tables', 'tables.basic')->name('tables');
+        Route::view('/forms', 'ui.forms')->name('forms');
+        Route::view('/buttons', 'ui.buttons')->name('buttons');
+        Route::view('/blank', 'pages.blank')->name('blank');
+        Route::view('/404', 'errors.404')->name('404');
+    });
 });
