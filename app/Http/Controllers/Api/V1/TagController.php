@@ -17,7 +17,7 @@ class TagController extends Controller
         $search = trim((string) $request->query('q', ''));
         $color = strtoupper(trim((string) $request->query('color', '')));
 
-        $tags = Tag::query()
+        $query = Tag::query()
             ->when($search !== '', function ($query) use ($search): void {
                 $like = '%'.$search.'%';
                 $query->where(function ($inner) use ($like): void {
@@ -28,8 +28,32 @@ class TagController extends Controller
             ->when(preg_match('/^#[0-9A-F]{6}$/', $color) === 1, static function ($query) use ($color): void {
                 $query->where('color', $color);
             })
-            ->orderBy('name')
-            ->get()
+            ->orderBy('name');
+
+        if ($request->hasAny(['page', 'per_page'])) {
+            $perPage = max(1, min(100, (int) $request->query('per_page', 8)));
+            $page = max(1, (int) $request->query('page', 1));
+            $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+
+            $tags = collect($paginator->items())
+                ->map(static fn (Tag $tag): array => $tag->toApiArray())
+                ->values();
+
+            return ApiResponse::success([
+                'tags' => $tags,
+                'total' => $paginator->total(),
+                'pagination' => [
+                    'current_page' => $paginator->currentPage(),
+                    'per_page' => $paginator->perPage(),
+                    'total' => $paginator->total(),
+                    'last_page' => $paginator->lastPage(),
+                    'from' => $paginator->firstItem(),
+                    'to' => $paginator->lastItem(),
+                ],
+            ], 'Tags retrieved.');
+        }
+
+        $tags = $query->get()
             ->map(static fn (Tag $tag): array => $tag->toApiArray())
             ->values();
 

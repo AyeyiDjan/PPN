@@ -335,16 +335,42 @@ document.addEventListener('DOMContentLoaded', function () {
     const tagAddBtn = document.querySelector('#contact-tag-add-btn');
     const tagChipsWrap = document.querySelector('#contact-tag-chips');
 
+    function notifyContactFormTagsChanged() {
+        document.dispatchEvent(new CustomEvent('ppn:contact-form-tags-changed'));
+    }
+
+    function hasTagChip(rawValue) {
+        if (!tagChipsWrap) return false;
+        const val = (rawValue || '').trim().toLowerCase();
+        if (!val) return false;
+        return Array.from(tagChipsWrap.querySelectorAll('[data-tag-chip]'))
+            .some(function (el) {
+                return (el.getAttribute('data-tag-chip') || '').toLowerCase() === val;
+            });
+    }
+
+    function removeTagChip(rawValue) {
+        if (!tagChipsWrap) return;
+        const val = (rawValue || '').trim().toLowerCase();
+        if (!val) return;
+        let removed = false;
+        Array.from(tagChipsWrap.querySelectorAll('[data-tag-chip]')).forEach(function (el) {
+            if ((el.getAttribute('data-tag-chip') || '').toLowerCase() === val) {
+                el.remove();
+                removed = true;
+            }
+        });
+        if (removed) {
+            notifyContactFormTagsChanged();
+        }
+    }
+
     function addTagChip(rawValue) {
         if (!tagChipsWrap) return;
         const val = (rawValue || '').trim();
         if (!val) return;
 
-        const existing = Array.from(tagChipsWrap.querySelectorAll('[data-tag-chip]'))
-            .some(function (el) {
-                return (el.getAttribute('data-tag-chip') || '').toLowerCase() === val.toLowerCase();
-            });
-        if (existing) return;
+        if (hasTagChip(val)) return;
 
         const chip = document.createElement('span');
         chip.className = 'ppn-chip active';
@@ -368,6 +394,7 @@ document.addEventListener('DOMContentLoaded', function () {
         chip.appendChild(remove);
         chip.appendChild(hidden);
         tagChipsWrap.appendChild(chip);
+        notifyContactFormTagsChanged();
     }
 
     if (tagInput && tagChipsWrap) {
@@ -376,6 +403,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 event.preventDefault();
                 addTagChip(tagInput.value.replace(/,$/, ''));
                 tagInput.value = '';
+                tagInput.dispatchEvent(new Event('input', { bubbles: true }));
             }
         });
     }
@@ -384,6 +412,7 @@ document.addEventListener('DOMContentLoaded', function () {
         tagAddBtn.addEventListener('click', function () {
             addTagChip(tagInput.value);
             tagInput.value = '';
+            tagInput.dispatchEvent(new Event('input', { bubbles: true }));
             tagInput.focus();
         });
     }
@@ -391,14 +420,22 @@ document.addEventListener('DOMContentLoaded', function () {
     document.addEventListener('click', function (event) {
         const suggestion = event.target.closest('[data-tag-suggestion]');
         if (suggestion) {
-            addTagChip(suggestion.getAttribute('data-tag-suggestion'));
+            const name = suggestion.getAttribute('data-tag-suggestion');
+            if (hasTagChip(name)) {
+                removeTagChip(name);
+            } else {
+                addTagChip(name);
+            }
             return;
         }
 
         const removeChipBtn = event.target.closest('.ppn-chip-remove');
         if (removeChipBtn) {
             const chip = removeChipBtn.closest('[data-tag-chip]');
-            if (chip) chip.remove();
+            if (chip) {
+                chip.remove();
+                notifyContactFormTagsChanged();
+            }
         }
     });
 
@@ -786,16 +823,42 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         }
 
+        function notifyWizTagsChanged() {
+            wizardModal.dispatchEvent(new CustomEvent('ppn:wizard-tags-changed'));
+        }
+
+        function hasWizTagChip(rawValue) {
+            if (!wizTagChips) return false;
+            const val = (rawValue || '').trim().toLowerCase();
+            if (!val) return false;
+            return Array.from(wizTagChips.querySelectorAll('[data-wiz-tag-chip]'))
+                .some(function (el) {
+                    return (el.getAttribute('data-wiz-tag-chip') || '').toLowerCase() === val;
+                });
+        }
+
+        function removeWizTagChip(rawValue) {
+            if (!wizTagChips) return;
+            const val = (rawValue || '').trim().toLowerCase();
+            if (!val) return;
+            let removed = false;
+            Array.from(wizTagChips.querySelectorAll('[data-wiz-tag-chip]')).forEach(function (el) {
+                if ((el.getAttribute('data-wiz-tag-chip') || '').toLowerCase() === val) {
+                    el.remove();
+                    removed = true;
+                }
+            });
+            if (removed) {
+                notifyWizTagsChanged();
+            }
+        }
+
         function addWizTagChip(rawValue) {
             if (!wizTagChips) return;
             const val = (rawValue || '').trim();
             if (!val) return;
 
-            const exists = Array.from(wizTagChips.querySelectorAll('[data-wiz-tag-chip]'))
-                .some(function (el) {
-                    return (el.getAttribute('data-wiz-tag-chip') || '').toLowerCase() === val.toLowerCase();
-                });
-            if (exists) return;
+            if (hasWizTagChip(val)) return;
 
             const chip = document.createElement('span');
             chip.className = 'ppn-chip active';
@@ -819,6 +882,7 @@ document.addEventListener('DOMContentLoaded', function () {
             chip.appendChild(remove);
             chip.appendChild(hidden);
             wizTagChips.appendChild(chip);
+            notifyWizTagsChanged();
         }
 
         if (wizTagInput) {
@@ -827,6 +891,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     event.preventDefault();
                     addWizTagChip(wizTagInput.value.replace(/,$/, ''));
                     wizTagInput.value = '';
+                    wizTagInput.dispatchEvent(new Event('input', { bubbles: true }));
                 }
             });
         }
@@ -835,6 +900,7 @@ document.addEventListener('DOMContentLoaded', function () {
             wizTagAddBtn.addEventListener('click', function () {
                 addWizTagChip(wizTagInput.value);
                 wizTagInput.value = '';
+                wizTagInput.dispatchEvent(new Event('input', { bubbles: true }));
                 wizTagInput.focus();
             });
         }
@@ -843,14 +909,22 @@ document.addEventListener('DOMContentLoaded', function () {
             wizTagWidget.addEventListener('click', function (event) {
                 const suggestion = event.target.closest('[data-wiz-tag-suggestion]');
                 if (suggestion) {
-                    addWizTagChip(suggestion.getAttribute('data-wiz-tag-suggestion'));
+                    const name = suggestion.getAttribute('data-wiz-tag-suggestion');
+                    if (hasWizTagChip(name)) {
+                        removeWizTagChip(name);
+                    } else {
+                        addWizTagChip(name);
+                    }
                     return;
                 }
 
                 const removeBtn = event.target.closest('.ppn-chip-remove');
                 if (removeBtn) {
                     const chip = removeBtn.closest('[data-wiz-tag-chip]');
-                    if (chip) chip.remove();
+                    if (chip) {
+                        chip.remove();
+                        notifyWizTagsChanged();
+                    }
                 }
             });
         }
@@ -1051,8 +1125,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
             // 3. Circles, Tags & Cadence
             const circleSection = createSummarySection('Circles, Tags & Cadence', 3);
-            const circles = Array.from(wizardForm.querySelectorAll('input[name="circle_ids[]"]:checked, input[name="circles[]"]:checked'))
-                .map(function (cb) { return cb.dataset.circleName || cb.value; });
+            const circleNamesSeen = new Set();
+            const circles = [];
+            wizardForm.querySelectorAll('input[name="circle_ids[]"]:checked, input[type="hidden"][name="circle_ids[]"], input[name="circles[]"]:checked')
+                .forEach(function (inp) {
+                    const name = (inp.dataset.circleName || inp.value || '').trim();
+                    if (name && !circleNamesSeen.has(name)) {
+                        circleNamesSeen.add(name);
+                        circles.push(name);
+                    }
+                });
             const tags = Array.from(wizardForm.querySelectorAll('#wiz-tag-chips input[name="tags[]"]'))
                 .map(function (inp) { return inp.value; });
 
@@ -1179,6 +1261,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (wizardBody) {
                 wizardBody.scrollTop = 0;
             }
+            wizardModal.dispatchEvent(new CustomEvent('ppn:wizard-step-changed', { detail: { step: currentStep } }));
             return true;
         }
 
@@ -1255,8 +1338,19 @@ document.addEventListener('DOMContentLoaded', function () {
             trimRepeaterToSingleRow('wiz_socials', 0);
             trimRepeaterToSingleRow('wiz_custom_attributes', 1);
 
+            const wizCircleChips = wizardModal.querySelector('#wiz-circle-chips');
+            if (wizCircleChips) {
+                while (wizCircleChips.firstChild) wizCircleChips.removeChild(wizCircleChips.firstChild);
+            }
+            const wizCircleSearch = wizardModal.querySelector('#wiz-circle-search');
+            if (wizCircleSearch) {
+                wizCircleSearch.value = '';
+            }
             if (wizTagChips) {
                 while (wizTagChips.firstChild) wizTagChips.removeChild(wizTagChips.firstChild);
+            }
+            if (wizTagInput) {
+                wizTagInput.value = '';
             }
 
             if (addressSection && toggleAddressBtn) {
@@ -1275,6 +1369,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
             syncWizCirclePills();
             syncWizCadenceFields();
+            notifyWizTagsChanged();
+            wizardModal.dispatchEvent(new CustomEvent('ppn:wizard-did-reset'));
             goToStep(1);
         }
 

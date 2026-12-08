@@ -44,15 +44,14 @@
           <a href="{{ route('reminders.index') }}" class="sidebar-menu-link {{ request()->routeIs('reminders.*', 'notifications.*') ? 'active' : '' }}" id="menu-reminders" title="Reminders">
             <i class="bi bi-bell-fill"></i>
             <span>Reminders</span>
+            <span class="sidebar-menu-badge d-none" id="sidebar-reminders-badge"></span>
           </a>
         </li>
         <li class="sidebar-menu-item">
           <a href="{{ route('reconnect.index') }}" class="sidebar-menu-link {{ request()->routeIs('reconnect.*') ? 'active' : '' }}" id="menu-reconnect" title="Reconnect Queue">
             <i class="bi bi-arrow-repeat"></i>
             <span>Reconnect Queue</span>
-            @if (($ppn['reconnect_due_count'] ?? 0) > 0)
-              <span class="sidebar-menu-badge">{{ $ppn['reconnect_due_count'] }}</span>
-            @endif
+            <span class="sidebar-menu-badge d-none" id="sidebar-reconnect-badge" data-reconnect-stat-endpoint="/api/v1/dashboard/reconnect-stat"></span>
           </a>
         </li>
         <li class="sidebar-menu-item">

@@ -208,6 +208,16 @@ class ContactService
     {
         $query = Contact::query()->with(self::RELATIONS);
 
+        $contactIds = $this->parseIntList($filters['contact_ids'] ?? null);
+        if ($contactIds !== []) {
+            $query->whereIn('contacts.id', $contactIds);
+        }
+
+        $excludeContactIds = $this->parseIntList($filters['exclude_contact_ids'] ?? null);
+        if ($excludeContactIds !== []) {
+            $query->whereNotIn('contacts.id', $excludeContactIds);
+        }
+
         $search = trim((string) ($filters['q'] ?? ''));
         if ($search !== '') {
             $like = '%'.$search.'%';

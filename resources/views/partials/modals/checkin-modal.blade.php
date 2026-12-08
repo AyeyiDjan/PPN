@@ -3,8 +3,7 @@
   aria-hidden="true" data-default-title="Keep-in-Touch Check-In" data-edit-title="Snooze Check-In"
   data-default-submit="Confirm Action" data-edit-submit="Confirm Action">
   <div class="modal-dialog modal-dialog-centered">
-    <form class="modal-content" action="{{ route('checkins.store') }}" method="POST">
-      @csrf
+    <form class="modal-content" id="checkinModalForm" action="/api/v1/reconnect/checkins" method="POST" novalidate>
       <input type="hidden" name="checkin_id" value="">
 
       <div class="modal-header">
@@ -18,6 +17,10 @@
           </div>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="px-4">
+        <div id="checkin-api-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
       </div>
 
       <div class="modal-body">
@@ -103,7 +106,7 @@
 
       <div class="modal-footer">
         <button type="button" class="btn-custom btn-custom-light" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn-custom btn-custom-primary" data-modal-submit>
+        <button type="button" class="btn-custom btn-custom-primary" id="checkin-modal-submit" data-modal-submit>
           <i class="bi bi-check-lg"></i> Confirm Action
         </button>
       </div>

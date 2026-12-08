@@ -157,10 +157,15 @@
           </div>
         </div>
 
-        <label class="form-label-custom">Circles <span class="text-muted-green fw-normal">(select all that apply)</span></label>
-        <div class="row g-2 mb-4" id="contact-circles-list">
+        <label for="contact-circle-search" class="form-label-custom">Circles <span class="text-muted-green fw-normal">(select all that apply)</span></label>
+        <div class="input-group-custom mb-2">
+          <span class="input-group-text-custom"><i class="bi bi-search"></i></span>
+          <input type="search" id="contact-circle-search" class="form-control-custom"
+            placeholder="Search circles..." autocomplete="off">
+        </div>
+        <div class="row g-2 mb-2" id="contact-circles-list">
           @forelse ($circlesList as $circle)
-            <div class="col-6">
+            <div class="col-6" data-circle-col data-circle-name="{{ strtolower($circle['name'] ?? '') }}">
               <div class="form-check-custom mb-0">
                 <input class="form-check-input-custom" type="checkbox"
                   name="circle_ids[]"
@@ -177,12 +182,13 @@
             <div class="col-12 text-muted-green small">No circles created yet. Click "+ Circle" above to add one.</div>
           @endforelse
         </div>
+        <div class="ppn-overflow-bar mb-4 mt-2" id="contact-circles-overflow" hidden></div>
 
         <label for="contact-tag-input" class="form-label-custom">Tags</label>
         <div class="input-group-custom mb-2">
           <span class="input-group-text-custom"><i class="bi bi-tags"></i></span>
           <input type="text" id="contact-tag-input" class="form-control-custom"
-            placeholder="Type a tag and press Enter...">
+            placeholder="Search or type a tag and press Enter..." autocomplete="off">
           <button type="button" class="btn-custom btn-custom-secondary btn-custom-sm rounded-0" id="contact-tag-add-btn">
             Add
           </button>
@@ -210,6 +216,7 @@
               <span class="text-muted-green small">No saved tags yet. Type a tag above or click "+ Tag".</span>
             @endforelse
           </div>
+          <div class="ppn-overflow-bar mt-2" id="contact-tags-overflow" hidden></div>
         </div>
       </div>
 

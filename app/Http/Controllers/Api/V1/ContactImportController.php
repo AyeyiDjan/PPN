@@ -22,7 +22,7 @@ class ContactImportController extends Controller
 
     public function export(Request $request): Response|JsonResponse
     {
-        $format = strtolower((string) $request->query('format', 'csv'));
+        $format = strtolower((string) $request->input('format', 'csv'));
         if (! in_array($format, ['csv', 'vcf'], true)) {
             return ApiResponse::error(
                 'Unsupported export format. Please choose csv or vcf.',
@@ -32,7 +32,7 @@ class ContactImportController extends Controller
         }
 
         $dateStamp = now()->format('Y-m-d');
-        $filters = $request->query();
+        $filters = $request->all();
 
         if ($format === 'vcf') {
             $vcf = $this->exportService->exportVcf($filters);

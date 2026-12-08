@@ -318,6 +318,12 @@ document.addEventListener('DOMContentLoaded', function () {
                     networkAlert.textContent = (payload && payload.message) || 'Removed successfully.';
                     networkAlert.classList.remove('d-none');
                 }
+                const remindersAlert = document.getElementById('reminders-page-alert');
+                if (remindersAlert && pendingDeleteKind === 'reminder') {
+                    remindersAlert.className = 'alert alert-success mb-4';
+                    remindersAlert.textContent = (payload && payload.message) || 'Reminder deleted successfully.';
+                    remindersAlert.classList.remove('d-none');
+                }
                 if (pendingDeleteKind === 'circle') {
                     document.dispatchEvent(new CustomEvent('ppn:circles-updated'));
                 } else if (pendingDeleteKind === 'tag') {
@@ -330,6 +336,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     document.dispatchEvent(new CustomEvent('ppn:relationships-updated'));
                 } else if (pendingDeleteKind === 'relationship_type') {
                     document.dispatchEvent(new CustomEvent('ppn:relationship-types-updated'));
+                } else if (pendingDeleteKind === 'reminder') {
+                    document.dispatchEvent(new CustomEvent('ppn:reminders-updated'));
                 }
             } catch (err) {
                 hideBootstrapModal('#confirmDeleteModal');
@@ -339,17 +347,220 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // -----------------------------------------------------------------
-    // 4. Live /circles Management Page Loader
+    // 4. Live /circles Management Page Loader (with Pagination)
     // -----------------------------------------------------------------
     if (!pageEl) return;
 
     const circlesListEl = document.getElementById('circles-list');
     const circlesCountEl = document.getElementById('circles-count');
     const circlesSearchEl = document.getElementById('circles-search');
+    const circlesPaginationEl = document.getElementById('circles-pagination');
 
     const tagsListEl = document.getElementById('tags-list');
     const tagsCountEl = document.getElementById('tags-count');
     const tagsSearchEl = document.getElementById('tags-search');
+    const tagsPaginationEl = document.getElementById('tags-pagination');
+
+    const CIRCLES_PER_PAGE_OPTIONS = [6, 10, 20, 50];
+    const TAGS_PER_PAGE_OPTIONS = [8, 12, 24, 50];
+    const CIRCLES_PER_PAGE_STORAGE_KEY = 'ppn_circles_per_page';
+    const TAGS_PER_PAGE_STORAGE_KEY = 'ppn_tags_per_page';
+
+    function parseDefaultPerPage(rawValue, allowedOptions, fallback) {
+        const parsed = parseInt(rawValue || '', 10);
+        return allowedOptions.includes(parsed) ? parsed : fallback;
+    }
+
+    function readStoredPerPage(storageKey, allowedOptions) {
+        try {
+            const raw = window.localStorage ? window.localStorage.getItem(storageKey) : null;
+            const parsed = raw ? parseInt(raw, 10) : NaN;
+            return allowedOptions.includes(parsed) ? parsed : null;
+        } catch (err) {
+            return null;
+        }
+    }
+
+    function persistPerPage(storageKey, value) {
+        try {
+            if (window.localStorage) {
+                window.localStorage.setItem(storageKey, String(value));
+            }
+        } catch (err) {
+            // Ignore storage errors in restricted contexts
+        }
+    }
+
+    const defaultCirclesPerPage = parseDefaultPerPage(pageEl.dataset.circlesPerPage, CIRCLES_PER_PAGE_OPTIONS, 6);
+    const defaultTagsPerPage = parseDefaultPerPage(pageEl.dataset.tagsPerPage, TAGS_PER_PAGE_OPTIONS, 8);
+
+    let circlesPage = 1;
+    let circlesPerPage = readStoredPerPage(CIRCLES_PER_PAGE_STORAGE_KEY, CIRCLES_PER_PAGE_OPTIONS) || defaultCirclesPerPage;
+    let circlesSearchTimer = null;
+    let circlesAbortController = null;
+    let circlesRequestSeq = 0;
+
+    let tagsPage = 1;
+    let tagsPerPage = readStoredPerPage(TAGS_PER_PAGE_STORAGE_KEY, TAGS_PER_PAGE_OPTIONS) || defaultTagsPerPage;
+    let tagsSearchTimer = null;
+    let tagsAbortController = null;
+    let tagsRequestSeq = 0;
+
+    function buildPageItems(current, last) {
+        if (last <= 7) {
+            const items = [];
+            for (let p = 1; p <= last; p++) {
+                items.push(p);
+            }
+            return items;
+        }
+        if (current <= 4) {
+            return [1, 2, 3, 4, 5, 'ellipsis', last];
+        }
+        if (current >= last - 3) {
+            return [1, 'ellipsis', last - 4, last - 3, last - 2, last - 1, last];
+        }
+        return [1, 'ellipsis', current - 1, current, current + 1, 'ellipsis', last];
+    }
+
+    function renderCardPagination(containerEl, pagination, config) {
+        if (!containerEl) return;
+        while (containerEl.firstChild) containerEl.removeChild(containerEl.firstChild);
+
+        if (!pagination || !pagination.total || pagination.total <= 0) {
+            containerEl.classList.add('d-none');
+            return;
+        }
+
+        containerEl.classList.remove('d-none');
+
+        const bar = document.createElement('div');
+        bar.className = 'table-footer-control ppn-card-pagination-bar';
+
+        const from = pagination.from || ((pagination.current_page - 1) * pagination.per_page + 1);
+        const to = pagination.to || Math.min(pagination.current_page * pagination.per_page, pagination.total);
+
+        const info = document.createElement('span');
+        info.className = 'table-pagination-info';
+        info.textContent = 'Showing ' + from + '\u2013' + to + ' of ' + pagination.total + ' ' +
+            (pagination.total === 1 ? config.singular : config.plural);
+
+        const controlsWrap = document.createElement('div');
+        controlsWrap.className = 'contacts-pagination-controls';
+
+        // Per-page selector
+        const perPageWrap = document.createElement('div');
+        perPageWrap.className = 'contacts-per-page-wrap';
+
+        const perPageLabel = document.createElement('label');
+        perPageLabel.setAttribute('for', config.perPageSelectId);
+        perPageLabel.textContent = 'Per page';
+
+        const perPageSelect = document.createElement('select');
+        perPageSelect.id = config.perPageSelectId;
+        perPageSelect.className = 'form-select-custom contacts-per-page-select';
+        perPageSelect.setAttribute('aria-label', config.plural + ' per page');
+
+        config.perPageOptions.forEach(function (size) {
+            const opt = document.createElement('option');
+            opt.value = String(size);
+            opt.textContent = String(size);
+            if (size === config.perPage) {
+                opt.selected = true;
+            }
+            perPageSelect.appendChild(opt);
+        });
+
+        perPageSelect.addEventListener('change', function () {
+            const nextSize = parseInt(perPageSelect.value, 10);
+            if (!config.perPageOptions.includes(nextSize)) return;
+            config.onPerPageChange(nextSize);
+        });
+
+        perPageWrap.appendChild(perPageLabel);
+        perPageWrap.appendChild(perPageSelect);
+
+        // Page navigation
+        const nav = document.createElement('nav');
+        nav.setAttribute('aria-label', config.navLabel);
+
+        const ul = document.createElement('ul');
+        ul.className = 'pagination mb-0 gap-1';
+
+        const prevLi = document.createElement('li');
+        prevLi.className = 'page-item' + (pagination.current_page <= 1 ? ' disabled' : '');
+        const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'page-link border-0';
+        prevBtn.setAttribute('aria-label', 'Previous page');
+        prevBtn.disabled = pagination.current_page <= 1;
+        const prevIcon = document.createElement('i');
+        prevIcon.className = 'bi bi-chevron-left';
+        prevBtn.appendChild(prevIcon);
+        prevBtn.addEventListener('click', function () {
+            if (pagination.current_page > 1) {
+                config.onPageChange(pagination.current_page - 1);
+            }
+        });
+        prevLi.appendChild(prevBtn);
+        ul.appendChild(prevLi);
+
+        buildPageItems(pagination.current_page, pagination.last_page).forEach(function (item) {
+            const li = document.createElement('li');
+            if (item === 'ellipsis') {
+                li.className = 'page-item disabled';
+                li.setAttribute('aria-hidden', 'true');
+                const span = document.createElement('span');
+                span.className = 'page-link border-0';
+                span.textContent = '\u2026';
+                li.appendChild(span);
+                ul.appendChild(li);
+                return;
+            }
+
+            const isCurrent = item === pagination.current_page;
+            li.className = 'page-item' + (isCurrent ? ' active' : '');
+            const pageBtn = document.createElement('button');
+            pageBtn.type = 'button';
+            pageBtn.className = 'page-link border-0';
+            pageBtn.textContent = String(item);
+            if (isCurrent) {
+                pageBtn.setAttribute('aria-current', 'page');
+            } else {
+                pageBtn.setAttribute('aria-label', 'Page ' + item);
+                pageBtn.addEventListener('click', function () {
+                    config.onPageChange(item);
+                });
+            }
+            li.appendChild(pageBtn);
+            ul.appendChild(li);
+        });
+
+        const nextLi = document.createElement('li');
+        nextLi.className = 'page-item' + (pagination.current_page >= pagination.last_page ? ' disabled' : '');
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'page-link border-0';
+        nextBtn.setAttribute('aria-label', 'Next page');
+        nextBtn.disabled = pagination.current_page >= pagination.last_page;
+        const nextIcon = document.createElement('i');
+        nextIcon.className = 'bi bi-chevron-right';
+        nextBtn.appendChild(nextIcon);
+        nextBtn.addEventListener('click', function () {
+            if (pagination.current_page < pagination.last_page) {
+                config.onPageChange(pagination.current_page + 1);
+            }
+        });
+        nextLi.appendChild(nextBtn);
+        ul.appendChild(nextLi);
+
+        nav.appendChild(ul);
+        controlsWrap.appendChild(perPageWrap);
+        controlsWrap.appendChild(nav);
+        bar.appendChild(info);
+        bar.appendChild(controlsWrap);
+        containerEl.appendChild(bar);
+    }
 
     function createActionButtons(modalSelector, fields, deleteUrl, deleteKind, deleteTitle, deleteMessage) {
         const actionsWrap = document.createElement('div');
@@ -384,19 +595,23 @@ document.addEventListener('DOMContentLoaded', function () {
         return actionsWrap;
     }
 
-    function renderCircles(circles) {
+    function renderCircles(circles, pagination, query) {
         if (!circlesListEl) return;
         while (circlesListEl.firstChild) circlesListEl.removeChild(circlesListEl.firstChild);
 
+        const total = pagination && typeof pagination.total === 'number' ? pagination.total : circles.length;
         if (circlesCountEl) {
-            circlesCountEl.textContent = String(circles.length);
+            circlesCountEl.textContent = String(total);
         }
 
         if (!circles.length) {
             const empty = document.createElement('div');
             empty.className = 'text-muted-green small py-4 text-center';
-            empty.textContent = 'No circles found. Click "New Circle" to create your first relationship ring.';
+            empty.textContent = query
+                ? 'No circles match "' + query + '".'
+                : 'No circles found. Click "New Circle" to create your first relationship ring.';
             circlesListEl.appendChild(empty);
+            renderCardPagination(circlesPaginationEl, null, {});
             return;
         }
 
@@ -472,21 +687,44 @@ document.addEventListener('DOMContentLoaded', function () {
             card.appendChild(actions);
             circlesListEl.appendChild(card);
         });
+
+        renderCardPagination(circlesPaginationEl, pagination, {
+            singular: 'circle',
+            plural: 'circles',
+            perPageSelectId: 'circles-per-page',
+            perPageOptions: CIRCLES_PER_PAGE_OPTIONS,
+            perPage: circlesPerPage,
+            navLabel: 'Circles pagination',
+            onPerPageChange: function (nextSize) {
+                circlesPerPage = nextSize;
+                persistPerPage(CIRCLES_PER_PAGE_STORAGE_KEY, circlesPerPage);
+                circlesPage = 1;
+                loadCircles({ scrollIntoView: true });
+            },
+            onPageChange: function (nextPage) {
+                circlesPage = nextPage;
+                loadCircles({ scrollIntoView: true });
+            },
+        });
     }
 
-    function renderTags(tags) {
+    function renderTags(tags, pagination, query) {
         if (!tagsListEl) return;
         while (tagsListEl.firstChild) tagsListEl.removeChild(tagsListEl.firstChild);
 
+        const total = pagination && typeof pagination.total === 'number' ? pagination.total : tags.length;
         if (tagsCountEl) {
-            tagsCountEl.textContent = String(tags.length);
+            tagsCountEl.textContent = String(total);
         }
 
         if (!tags.length) {
             const empty = document.createElement('div');
             empty.className = 'text-muted-green small py-4 text-center';
-            empty.textContent = 'No tags found. Click "New Tag" to create a cross-cutting label.';
+            empty.textContent = query
+                ? 'No tags match "' + query + '".'
+                : 'No tags found. Click "New Tag" to create a cross-cutting label.';
             tagsListEl.appendChild(empty);
+            renderCardPagination(tagsPaginationEl, null, {});
             return;
         }
 
@@ -543,49 +781,192 @@ document.addEventListener('DOMContentLoaded', function () {
             row.appendChild(actions);
             tagsListEl.appendChild(row);
         });
+
+        renderCardPagination(tagsPaginationEl, pagination, {
+            singular: 'tag',
+            plural: 'tags',
+            perPageSelectId: 'tags-per-page',
+            perPageOptions: TAGS_PER_PAGE_OPTIONS,
+            perPage: tagsPerPage,
+            navLabel: 'Tags pagination',
+            onPerPageChange: function (nextSize) {
+                tagsPerPage = nextSize;
+                persistPerPage(TAGS_PER_PAGE_STORAGE_KEY, tagsPerPage);
+                tagsPage = 1;
+                loadTags({ scrollIntoView: true });
+            },
+            onPageChange: function (nextPage) {
+                tagsPage = nextPage;
+                loadTags({ scrollIntoView: true });
+            },
+        });
     }
 
-    async function loadCircles() {
+    async function loadCircles(options) {
+        const opts = options || {};
+        const seq = ++circlesRequestSeq;
+
+        if (circlesAbortController) {
+            circlesAbortController.abort();
+        }
+        circlesAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
         const base = pageEl.dataset.circlesEndpoint || '/api/v1/circles';
         const q = circlesSearchEl ? circlesSearchEl.value.trim() : '';
-        const url = q ? base + '?q=' + encodeURIComponent(q) : base;
+        const params = new URLSearchParams();
+        if (q) params.set('q', q);
+        params.set('page', String(circlesPage));
+        params.set('per_page', String(circlesPerPage));
 
-        const response = await fetch(url, {
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' },
-        });
-        if (handleAuthRedirect(response.status)) return;
-        const payload = await response.json().catch(function () { return null; });
-        if (response.ok && payload && payload.data) {
-            renderCircles(payload.data.circles || []);
+        if (circlesListEl) {
+            circlesListEl.setAttribute('aria-busy', 'true');
+            circlesListEl.classList.add('opacity-50');
+        }
+
+        try {
+            const response = await fetch(base + '?' + params.toString(), {
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' },
+                signal: circlesAbortController ? circlesAbortController.signal : undefined,
+            });
+            if (seq !== circlesRequestSeq) return;
+            if (handleAuthRedirect(response.status)) return;
+
+            const payload = await response.json().catch(function () { return null; });
+            if (seq !== circlesRequestSeq) return;
+            if (!response.ok || !payload || !payload.data) {
+                showPageAlert(extractApiError(payload, 'Unable to load circles.'), 'danger');
+                return;
+            }
+
+            const pagination = payload.data.pagination || null;
+            if (pagination && pagination.total > 0 && pagination.current_page > pagination.last_page && !opts._clamped) {
+                circlesPage = pagination.last_page;
+                return loadCircles({
+                    scrollIntoView: Boolean(opts.scrollIntoView),
+                    _clamped: true,
+                });
+            }
+
+            if (pagination && typeof pagination.current_page === 'number') {
+                circlesPage = pagination.current_page;
+            }
+
+            renderCircles(payload.data.circles || [], pagination, q);
+
+            if (opts.scrollIntoView && circlesListEl) {
+                const card = circlesListEl.closest('.card') || circlesListEl;
+                if (typeof card.scrollIntoView === 'function') {
+                    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            if (seq !== circlesRequestSeq) return;
+            showPageAlert('Network error while loading circles.', 'danger');
+        } finally {
+            if (seq === circlesRequestSeq && circlesListEl) {
+                circlesListEl.removeAttribute('aria-busy');
+                circlesListEl.classList.remove('opacity-50');
+            }
         }
     }
 
-    async function loadTags() {
+    async function loadTags(options) {
+        const opts = options || {};
+        const seq = ++tagsRequestSeq;
+
+        if (tagsAbortController) {
+            tagsAbortController.abort();
+        }
+        tagsAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
         const base = pageEl.dataset.tagsEndpoint || '/api/v1/tags';
         const q = tagsSearchEl ? tagsSearchEl.value.trim() : '';
-        const url = q ? base + '?q=' + encodeURIComponent(q) : base;
+        const params = new URLSearchParams();
+        if (q) params.set('q', q);
+        params.set('page', String(tagsPage));
+        params.set('per_page', String(tagsPerPage));
 
-        const response = await fetch(url, {
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' },
-        });
-        if (handleAuthRedirect(response.status)) return;
-        const payload = await response.json().catch(function () { return null; });
-        if (response.ok && payload && payload.data) {
-            renderTags(payload.data.tags || []);
+        if (tagsListEl) {
+            tagsListEl.setAttribute('aria-busy', 'true');
+            tagsListEl.classList.add('opacity-50');
+        }
+
+        try {
+            const response = await fetch(base + '?' + params.toString(), {
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' },
+                signal: tagsAbortController ? tagsAbortController.signal : undefined,
+            });
+            if (seq !== tagsRequestSeq) return;
+            if (handleAuthRedirect(response.status)) return;
+
+            const payload = await response.json().catch(function () { return null; });
+            if (seq !== tagsRequestSeq) return;
+            if (!response.ok || !payload || !payload.data) {
+                showPageAlert(extractApiError(payload, 'Unable to load tags.'), 'danger');
+                return;
+            }
+
+            const pagination = payload.data.pagination || null;
+            if (pagination && pagination.total > 0 && pagination.current_page > pagination.last_page && !opts._clamped) {
+                tagsPage = pagination.last_page;
+                return loadTags({
+                    scrollIntoView: Boolean(opts.scrollIntoView),
+                    _clamped: true,
+                });
+            }
+
+            if (pagination && typeof pagination.current_page === 'number') {
+                tagsPage = pagination.current_page;
+            }
+
+            renderTags(payload.data.tags || [], pagination, q);
+
+            if (opts.scrollIntoView && tagsListEl) {
+                const card = tagsListEl.closest('.card') || tagsListEl;
+                if (typeof card.scrollIntoView === 'function') {
+                    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            if (seq !== tagsRequestSeq) return;
+            showPageAlert('Network error while loading tags.', 'danger');
+        } finally {
+            if (seq === tagsRequestSeq && tagsListEl) {
+                tagsListEl.removeAttribute('aria-busy');
+                tagsListEl.classList.remove('opacity-50');
+            }
         }
     }
 
     if (circlesSearchEl) {
-        circlesSearchEl.addEventListener('input', loadCircles);
+        circlesSearchEl.addEventListener('input', function () {
+            if (circlesSearchTimer) clearTimeout(circlesSearchTimer);
+            circlesSearchTimer = setTimeout(function () {
+                circlesPage = 1;
+                loadCircles();
+            }, 200);
+        });
     }
     if (tagsSearchEl) {
-        tagsSearchEl.addEventListener('input', loadTags);
+        tagsSearchEl.addEventListener('input', function () {
+            if (tagsSearchTimer) clearTimeout(tagsSearchTimer);
+            tagsSearchTimer = setTimeout(function () {
+                tagsPage = 1;
+                loadTags();
+            }, 200);
+        });
     }
 
-    document.addEventListener('ppn:circles-updated', loadCircles);
-    document.addEventListener('ppn:tags-updated', loadTags);
+    document.addEventListener('ppn:circles-updated', function () {
+        loadCircles();
+    });
+    document.addEventListener('ppn:tags-updated', function () {
+        loadTags();
+    });
 
     loadCircles();
     loadTags();

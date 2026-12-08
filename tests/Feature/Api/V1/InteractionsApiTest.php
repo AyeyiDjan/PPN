@@ -169,6 +169,32 @@ class InteractionsApiTest extends TestCase
             ->assertJsonPath('data.pagination.total', 1)
             ->assertJsonPath('data.interactions.0.contact.full_name', 'Sarah Jenkins');
 
+        // Pagination slices & metadata
+        Interaction::query()->create([
+            'contact_id' => $ada->id,
+            'type' => 'Email',
+            'occurred_at' => '2026-12-06 09:00:00',
+            'summary' => 'Q1 roadmap',
+            'notes' => 'Shared deck notes.',
+        ]);
+
+        $this->withToken($token)->getJson('/api/v1/interactions?per_page=2&page=1')
+            ->assertOk()
+            ->assertJsonPath('data.pagination.total', 3)
+            ->assertJsonPath('data.pagination.per_page', 2)
+            ->assertJsonPath('data.pagination.current_page', 1)
+            ->assertJsonPath('data.pagination.last_page', 2)
+            ->assertJsonPath('data.pagination.from', 1)
+            ->assertJsonPath('data.pagination.to', 2)
+            ->assertJsonCount(2, 'data.interactions');
+
+        $this->withToken($token)->getJson('/api/v1/interactions?per_page=2&page=2')
+            ->assertOk()
+            ->assertJsonPath('data.pagination.current_page', 2)
+            ->assertJsonPath('data.pagination.from', 3)
+            ->assertJsonPath('data.pagination.to', 3)
+            ->assertJsonCount(1, 'data.interactions');
+
         // Validation errors
         $this->withToken($token)->postJson('/api/v1/interactions', [
             'contact_id' => 999999,
@@ -190,6 +216,8 @@ class InteractionsApiTest extends TestCase
             ->assertOk()
             ->assertSee('Interaction Log')
             ->assertSee('id="interactions-page"', false)
+            ->assertSee('data-default-per-page="8"', false)
+            ->assertSee('id="interactions-pagination"', false)
             ->assertSee('id="interactions-contact-filter" class="form-select-custom" data-searchable-select', false)
             ->assertSee('id="interaction-contact" name="contact_id" class="form-select-custom" data-searchable-select', false)
             ->assertSee('id="interactionModalForm"', false)

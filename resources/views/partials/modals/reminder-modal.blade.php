@@ -3,9 +3,8 @@
   aria-hidden="true" data-default-title="Add Reminder" data-edit-title="Edit Reminder"
   data-default-submit="Save Reminder" data-edit-submit="Update Reminder">
   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-    <form class="modal-content" action="{{ route('reminders.store') }}" method="POST">
-      @csrf
-      <input type="hidden" name="reminder_id" value="">
+    <form class="modal-content" id="reminderModalForm" action="/api/v1/reminders" method="POST" novalidate>
+      <input type="hidden" name="reminder_id" id="reminder-id" value="">
 
       <div class="modal-header">
         <div class="d-flex align-items-center gap-2">
@@ -18,6 +17,10 @@
           </div>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="px-4">
+        <div id="reminder-api-error" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
       </div>
 
       <div class="modal-body">
@@ -115,7 +118,7 @@
 
       <div class="modal-footer">
         <button type="button" class="btn-custom btn-custom-light" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn-custom btn-custom-primary" data-modal-submit>
+        <button type="button" class="btn-custom btn-custom-primary" id="reminder-modal-submit" data-modal-submit>
           <i class="bi bi-check-lg"></i> Save Reminder
         </button>
       </div>

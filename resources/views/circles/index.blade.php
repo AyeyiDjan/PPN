@@ -12,14 +12,18 @@
         ],
     ])
 
-    <div id="circles-page" data-circles-endpoint="/api/v1/circles" data-tags-endpoint="/api/v1/tags">
+    <div id="circles-page"
+         data-circles-endpoint="/api/v1/circles"
+         data-tags-endpoint="/api/v1/tags"
+         data-circles-per-page="6"
+         data-tags-per-page="8">
         <div id="circles-tags-alert" class="alert d-none mb-4" role="alert"></div>
 
         <div class="row g-4">
             <!-- Circles Column -->
             <div class="col-lg-7">
                 <div class="card border-light shadow-sm h-100">
-                    <div class="card-body p-4">
+                    <div class="card-body p-4 d-flex flex-column">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                             <div>
                                 <div class="d-flex align-items-center gap-2">
@@ -41,9 +45,11 @@
                                 placeholder="Filter circles by name or description..." aria-label="Search circles">
                         </div>
 
-                        <div id="circles-list" class="d-flex flex-column gap-3">
+                        <div id="circles-list" class="d-flex flex-column gap-3 flex-grow-1">
                             <div class="text-muted-green small py-4 text-center">Loading circles...</div>
                         </div>
+
+                        <div id="circles-pagination" class="d-none mt-3" aria-label="Circles pagination container"></div>
                     </div>
                 </div>
             </div>
@@ -51,7 +57,7 @@
             <!-- Tags Column -->
             <div class="col-lg-5">
                 <div class="card border-light shadow-sm h-100">
-                    <div class="card-body p-4">
+                    <div class="card-body p-4 d-flex flex-column">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                             <div>
                                 <div class="d-flex align-items-center gap-2">
@@ -73,9 +79,11 @@
                                 placeholder="Filter tags by name or description..." aria-label="Search tags">
                         </div>
 
-                        <div id="tags-list" class="d-flex flex-column gap-2">
+                        <div id="tags-list" class="d-flex flex-column gap-2 flex-grow-1">
                             <div class="text-muted-green small py-4 text-center">Loading tags...</div>
                         </div>
+
+                        <div id="tags-pagination" class="d-none mt-3" aria-label="Tags pagination container"></div>
                     </div>
                 </div>
             </div>

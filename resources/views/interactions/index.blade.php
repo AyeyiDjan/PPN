@@ -21,14 +21,14 @@
     <div id="interactions-page"
          data-interactions-endpoint="/api/v1/interactions"
          data-contacts-endpoint="/api/v1/contacts"
-         data-default-avatar="{{ asset('assets/images/default-avatar.svg') }}">
+         data-default-avatar="{{ asset('assets/images/default-avatar.svg') }}"
+         data-default-per-page="8">
 
         <div id="interactions-page-alert" class="alert d-none mb-4" role="alert"></div>
 
         <!-- Filters Card -->
-        <div class="card border-light shadow-sm mb-4">
-            <div class="card-body p-3 p-md-4">
-                <div class="row g-3 align-items-end">
+        <div class="card ppn-filter-card-compact border-light shadow-sm">
+            <div class="row g-3 align-items-end">
                     <div class="col-md-4">
                         <label for="interactions-search" class="form-label-custom">Search Interactions</label>
                         <input type="search" id="interactions-search" class="form-control-custom"
@@ -60,17 +60,16 @@
                         <span class="badge-table success" id="interactions-count">0</span>
                     </div>
                 </div>
-            </div>
         </div>
 
         <!-- Chronological Interactions Feed -->
-        <div id="interactions-list" class="d-flex flex-column gap-3">
-            <div class="card border-light shadow-sm p-4 text-center text-muted-green small">
+        <div id="interactions-list" class="d-flex flex-column gap-2">
+            <div class="card ppn-interaction-card text-center text-muted-green small">
                 Loading interactions...
             </div>
         </div>
 
         <!-- Pagination -->
-        <div id="interactions-pagination" class="d-flex justify-content-between align-items-center mt-4 d-none"></div>
+        <div id="interactions-pagination" class="card ppn-pagination-card border-light shadow-sm d-none" aria-label="Interactions pagination container"></div>
     </div>
 @endsection

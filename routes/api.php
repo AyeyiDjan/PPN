@@ -4,10 +4,15 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CircleController;
 use App\Http\Controllers\Api\V1\ContactController;
 use App\Http\Controllers\Api\V1\ContactImportController;
+use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\InteractionController;
 use App\Http\Controllers\Api\V1\NetworkMapController;
+use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\ReconnectController;
 use App\Http\Controllers\Api\V1\RelationshipController;
 use App\Http\Controllers\Api\V1\RelationshipTypeController;
+use App\Http\Controllers\Api\V1\ReminderController;
+use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\TagController;
 use App\Support\ApiResponse;
 use Illuminate\Support\Facades\Route;
@@ -47,6 +52,20 @@ Route::prefix('v1')->group(function (): void {
     });
 
     Route::middleware(['auth.api', 'throttle:api-authenticated'])->group(function (): void {
+        Route::prefix('dashboard')->group(function (): void {
+            Route::get('/stats', [DashboardController::class, 'stats']);
+            Route::get('/highlight', [DashboardController::class, 'highlight']);
+            Route::get('/contacts-stat', [DashboardController::class, 'contactsStat']);
+            Route::get('/reconnect-stat', [DashboardController::class, 'reconnectStat']);
+            Route::get('/activity', [DashboardController::class, 'activity']);
+            Route::get('/upcoming', [DashboardController::class, 'upcoming']);
+            Route::get('/circles-overview', [DashboardController::class, 'circlesOverview']);
+            Route::get('/network-breakdown', [DashboardController::class, 'networkBreakdown']);
+        });
+
+        Route::get('/search', [SearchController::class, 'index']);
+        Route::get('/notifications', [NotificationController::class, 'index']);
+
         Route::prefix('circles')->group(function (): void {
             Route::get('/', [CircleController::class, 'index']);
             Route::post('/', [CircleController::class, 'store']);
@@ -67,7 +86,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/', [ContactController::class, 'index']);
             Route::get('/search', [ContactController::class, 'search']);
             Route::get('/options', [ContactController::class, 'options']);
-            Route::get('/export', [ContactImportController::class, 'export']);
+            Route::match(['get', 'post'], '/export', [ContactImportController::class, 'export']);
             Route::get('/import/template', [ContactImportController::class, 'downloadTemplate']);
             Route::post('/import/prepare', [ContactImportController::class, 'prepare']);
             Route::post('/import/batches/{batchId}/chunk', [ContactImportController::class, 'processChunk'])->whereUuid('batchId');
@@ -88,6 +107,24 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/{interaction}', [InteractionController::class, 'show'])->whereNumber('interaction');
             Route::match(['put', 'patch'], '/{interaction}', [InteractionController::class, 'update'])->whereNumber('interaction');
             Route::delete('/{interaction}', [InteractionController::class, 'destroy'])->whereNumber('interaction');
+        });
+
+        Route::prefix('reminders')->group(function (): void {
+            Route::get('/', [ReminderController::class, 'index']);
+            Route::get('/calendar.ics', [ReminderController::class, 'calendarIcs']);
+            Route::post('/', [ReminderController::class, 'store']);
+            Route::get('/{reminder}', [ReminderController::class, 'show'])->whereNumber('reminder');
+            Route::match(['put', 'patch'], '/{reminder}', [ReminderController::class, 'update'])->whereNumber('reminder');
+            Route::post('/{reminder}/complete', [ReminderController::class, 'complete'])->whereNumber('reminder');
+            Route::post('/{reminder}/reopen', [ReminderController::class, 'reopen'])->whereNumber('reminder');
+            Route::post('/{reminder}/dismiss', [ReminderController::class, 'dismiss'])->whereNumber('reminder');
+            Route::delete('/{reminder}', [ReminderController::class, 'destroy'])->whereNumber('reminder');
+        });
+
+        Route::prefix('reconnect')->group(function (): void {
+            Route::get('/', [ReconnectController::class, 'index']);
+            Route::post('/checkins', [ReconnectController::class, 'processCheckin']);
+            Route::patch('/{contact}/cadence', [ReconnectController::class, 'updateCadence'])->whereNumber('contact');
         });
 
         Route::prefix('relationships')->group(function (): void {

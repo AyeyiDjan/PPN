@@ -64,62 +64,325 @@ document.addEventListener('DOMContentLoaded', function () {
     // 1. Live Circles & Tags Loaders (Wizard, Edit Form & Directory Filters)
     // -----------------------------------------------------------------
     async function fetchCircles() {
-        const response = await fetch('/api/v1/circles', {
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' },
-        });
-        if (handleAuthRedirect(response.status)) return [];
-        const payload = await response.json().catch(function () { return null; });
-        return response.ok && payload && payload.data ? (payload.data.circles || []) : [];
+        try {
+            const response = await fetch('/api/v1/circles', {
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' },
+            });
+            if (handleAuthRedirect(response.status)) return [];
+            const payload = await response.json().catch(function () { return null; });
+            return response.ok && payload && payload.data ? (payload.data.circles || []) : [];
+        } catch (err) {
+            return [];
+        }
     }
 
     async function fetchTags() {
-        const response = await fetch('/api/v1/tags', {
-            credentials: 'same-origin',
-            headers: { 'Accept': 'application/json' },
+        try {
+            const response = await fetch('/api/v1/tags', {
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' },
+            });
+            if (handleAuthRedirect(response.status)) return [];
+            const payload = await response.json().catch(function () { return null; });
+            return response.ok && payload && payload.data ? (payload.data.tags || []) : [];
+        } catch (err) {
+            return [];
+        }
+    }
+
+    function applyTwoRowLimit(container, overflowBar, options) {
+        if (!container) return;
+        const opts = options || {};
+        const maxRows = typeof opts.maxRows === 'number' ? opts.maxRows : 2;
+        const expanded = Boolean(opts.expanded);
+        const itemSelector = opts.itemSelector || ':scope > *';
+        const nounSingular = opts.nounSingular || 'item';
+        const nounPlural = opts.nounPlural || 'items';
+        const fallbackMaxItems = typeof opts.fallbackMaxItems === 'number' ? opts.fallbackMaxItems : 8;
+        const hasSearchQuery = Boolean(opts.hasSearchQuery);
+        const onToggle = typeof opts.onToggle === 'function' ? opts.onToggle : null;
+
+        const items = Array.from(container.querySelectorAll(itemSelector));
+        items.forEach(function (el) {
+            el.hidden = false;
         });
-        if (handleAuthRedirect(response.status)) return [];
-        const payload = await response.json().catch(function () { return null; });
-        return response.ok && payload && payload.data ? (payload.data.tags || []) : [];
+
+        if (overflowBar) {
+            while (overflowBar.firstChild) overflowBar.removeChild(overflowBar.firstChild);
+            overflowBar.hidden = true;
+        }
+
+        if (!items.length) return;
+
+        const rect = container.getBoundingClientRect();
+        const isVisible = container.offsetParent !== null && rect.width > 0;
+
+        let hiddenCount = 0;
+        let hasOverflow = false;
+
+        if (isVisible) {
+            const rowTops = [];
+            const itemRowIndices = items.map(function (el) {
+                const top = Math.round(el.getBoundingClientRect().top);
+                let rowIdx = rowTops.findIndex(function (existingTop) {
+                    return Math.abs(existingTop - top) <= 4;
+                });
+                if (rowIdx === -1) {
+                    rowTops.push(top);
+                    rowIdx = rowTops.length - 1;
+                }
+                return rowIdx;
+            });
+
+            hasOverflow = rowTops.length > maxRows;
+            if (!hasOverflow) return;
+
+            if (!expanded) {
+                items.forEach(function (el, idx) {
+                    if (itemRowIndices[idx] >= maxRows) {
+                        el.hidden = true;
+                        hiddenCount++;
+                    }
+                });
+            }
+        } else {
+            hasOverflow = items.length > fallbackMaxItems;
+            if (!hasOverflow) return;
+
+            if (!expanded) {
+                items.forEach(function (el, idx) {
+                    if (idx >= fallbackMaxItems) {
+                        el.hidden = true;
+                        hiddenCount++;
+                    }
+                });
+            }
+        }
+
+        if (!overflowBar) return;
+
+        if (!expanded && hiddenCount > 0) {
+            const badge = document.createElement('span');
+            badge.className = 'ppn-overflow-badge';
+            badge.textContent = '+' + hiddenCount + ' more ' + (hiddenCount === 1 ? nounSingular : nounPlural);
+
+            const hint = document.createElement('span');
+            hint.className = 'ppn-overflow-hint';
+            hint.textContent = hasSearchQuery ? 'Keep typing to narrow or' : 'Search above or';
+
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'ppn-overflow-toggle';
+            toggleBtn.textContent = 'Show all (' + items.length + ')';
+            if (onToggle) {
+                toggleBtn.addEventListener('click', function () {
+                    onToggle(true);
+                });
+            }
+
+            overflowBar.appendChild(badge);
+            overflowBar.appendChild(hint);
+            overflowBar.appendChild(toggleBtn);
+            overflowBar.hidden = false;
+        } else if (expanded && hasOverflow) {
+            const lessBtn = document.createElement('button');
+            lessBtn.type = 'button';
+            lessBtn.className = 'ppn-overflow-toggle';
+            lessBtn.textContent = 'Show less';
+            if (onToggle) {
+                lessBtn.addEventListener('click', function () {
+                    onToggle(false);
+                });
+            }
+            overflowBar.appendChild(lessBtn);
+            overflowBar.hidden = false;
+        }
+    }
+
+    let allWizardCircles = [];
+    let selectedWizardCircleIds = new Set();
+    let wizardCirclesExpanded = false;
+
+    let allWizardTags = [];
+    let wizardTagsExpanded = false;
+
+    let circlesRefreshPromise = null;
+    let tagsRefreshPromise = null;
+
+    function getWizardCircleSearchQuery() {
+        const searchInput = document.getElementById('wiz-circle-search');
+        return searchInput ? searchInput.value.trim() : '';
+    }
+
+    function getWizardTagSearchQuery() {
+        const tagInput = document.getElementById('wiz-tag-input');
+        return tagInput ? tagInput.value.trim() : '';
+    }
+
+    function getSelectedWizardTagNamesLower() {
+        const chipsWrap = document.getElementById('wiz-tag-chips');
+        const names = new Set();
+        if (!chipsWrap) return names;
+        chipsWrap.querySelectorAll('[data-wiz-tag-chip]').forEach(function (el) {
+            const val = (el.getAttribute('data-wiz-tag-chip') || '').trim().toLowerCase();
+            if (val) names.add(val);
+        });
+        return names;
+    }
+
+    function renderWizardCircleChips() {
+        const chipsWrap = document.getElementById('wiz-circle-chips');
+        if (!chipsWrap) return;
+
+        while (chipsWrap.firstChild) chipsWrap.removeChild(chipsWrap.firstChild);
+
+        const circleMap = new Map();
+        allWizardCircles.forEach(function (c) {
+            circleMap.set(String(c.id), c);
+        });
+
+        selectedWizardCircleIds.forEach(function (idStr) {
+            const circle = circleMap.get(idStr);
+            const name = circle ? circle.name : ('Circle #' + idStr);
+            const color = circle && circle.color ? circle.color : '#B4F105';
+
+            const chip = document.createElement('span');
+            chip.className = 'ppn-chip active';
+            chip.setAttribute('data-wiz-circle-chip', idStr);
+
+            const dot = document.createElement('span');
+            dot.className = 'legend-dot';
+            dot.style.backgroundColor = color;
+
+            const label = document.createElement('span');
+            label.textContent = name;
+
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'ppn-chip-remove text-white';
+            removeBtn.setAttribute('aria-label', 'Remove circle ' + name);
+            removeBtn.setAttribute('data-wiz-circle-remove', idStr);
+            removeBtn.textContent = '×';
+
+            const hiddenInput = document.createElement('input');
+            hiddenInput.type = 'hidden';
+            hiddenInput.name = 'circle_ids[]';
+            hiddenInput.value = idStr;
+            hiddenInput.dataset.circleName = name;
+
+            chip.appendChild(dot);
+            chip.appendChild(label);
+            chip.appendChild(removeBtn);
+            chip.appendChild(hiddenInput);
+            chipsWrap.appendChild(chip);
+        });
+    }
+
+    function syncWizardCircleGridSelection() {
+        const grid = document.getElementById('wiz-circles-grid');
+        if (!grid) return;
+        grid.querySelectorAll('[data-wiz-circle-id]').forEach(function (btn) {
+            const idStr = String(btn.getAttribute('data-wiz-circle-id') || '');
+            const isSelected = selectedWizardCircleIds.has(idStr);
+            btn.classList.toggle('is-selected', isSelected);
+            btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        });
+    }
+
+    function toggleWizardCircle(idStr) {
+        const key = String(idStr || '');
+        if (!key) return;
+        if (selectedWizardCircleIds.has(key)) {
+            selectedWizardCircleIds.delete(key);
+        } else {
+            selectedWizardCircleIds.add(key);
+        }
+        syncWizardCircleGridSelection();
+        renderWizardCircleChips();
+    }
+
+    function applyWizardCirclesRowLimit() {
+        const grid = document.getElementById('wiz-circles-grid');
+        const overflowBar = document.getElementById('wiz-circles-overflow');
+        if (!grid) return;
+        const query = getWizardCircleSearchQuery();
+        applyTwoRowLimit(grid, overflowBar, {
+            maxRows: 2,
+            itemSelector: ':scope > .ppn-circle-pill',
+            expanded: wizardCirclesExpanded,
+            nounSingular: 'circle',
+            nounPlural: 'circles',
+            fallbackMaxItems: 6,
+            hasSearchQuery: query !== '',
+            onToggle: function (nextExpanded) {
+                wizardCirclesExpanded = nextExpanded;
+                applyWizardCirclesRowLimit();
+            },
+        });
     }
 
     function renderWizardCircles(circles, preselectedIds) {
         const grid = document.getElementById('wiz-circles-grid');
+        const overflowBar = document.getElementById('wiz-circles-overflow');
         if (!grid) return;
 
-        const checkedIds = preselectedIds
-            ? new Set(Array.from(preselectedIds).map(String))
-            : new Set(
-                Array.from(grid.querySelectorAll('input[name="circle_ids[]"]:checked')).map(function (cb) {
-                    return String(cb.value);
-                })
-            );
+        if (Array.isArray(circles)) {
+            allWizardCircles = circles;
+        }
+
+        if (preselectedIds) {
+            selectedWizardCircleIds = new Set(Array.from(preselectedIds).map(String));
+        } else if (allWizardCircles.length > 0) {
+            const validIds = new Set(allWizardCircles.map(function (c) { return String(c.id); }));
+            Array.from(selectedWizardCircleIds).forEach(function (idStr) {
+                if (!validIds.has(idStr)) {
+                    selectedWizardCircleIds.delete(idStr);
+                }
+            });
+        }
 
         while (grid.firstChild) grid.removeChild(grid.firstChild);
 
-        if (!circles.length) {
+        if (!allWizardCircles.length) {
+            if (overflowBar) overflowBar.hidden = true;
             const empty = document.createElement('div');
             empty.className = 'text-muted-green small';
             empty.textContent = 'No circles created yet. You can add circles under Circles & Tags.';
             grid.appendChild(empty);
+            renderWizardCircleChips();
             return;
         }
 
-        circles.forEach(function (circle) {
+        const rawQuery = getWizardCircleSearchQuery();
+        const queryLower = rawQuery.toLowerCase();
+        const filtered = queryLower === ''
+            ? allWizardCircles
+            : allWizardCircles.filter(function (circle) {
+                const name = String(circle.name || '').toLowerCase();
+                const desc = String(circle.description || '').toLowerCase();
+                return name.indexOf(queryLower) !== -1 || desc.indexOf(queryLower) !== -1;
+            });
+
+        if (!filtered.length) {
+            if (overflowBar) overflowBar.hidden = true;
+            const empty = document.createElement('div');
+            empty.className = 'text-muted-green small';
+            empty.textContent = 'No circles match "' + rawQuery + '".';
+            grid.appendChild(empty);
+            renderWizardCircleChips();
+            return;
+        }
+
+        filtered.forEach(function (circle) {
             const idStr = String(circle.id);
-            const isChecked = checkedIds.has(idStr);
+            const isSelected = selectedWizardCircleIds.has(idStr);
 
-            const label = document.createElement('label');
-            label.className = 'ppn-circle-pill' + (isChecked ? ' is-selected' : '');
-            label.setAttribute('for', 'wiz-circle-' + idStr);
-
-            const checkbox = document.createElement('input');
-            checkbox.type = 'checkbox';
-            checkbox.name = 'circle_ids[]';
-            checkbox.value = idStr;
-            checkbox.id = 'wiz-circle-' + idStr;
-            checkbox.dataset.circleName = circle.name;
-            checkbox.checked = isChecked;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'ppn-circle-pill' + (isSelected ? ' is-selected' : '');
+            btn.setAttribute('data-wiz-circle-id', idStr);
+            btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
 
             const dot = document.createElement('span');
             dot.className = 'legend-dot';
@@ -133,21 +396,66 @@ document.addEventListener('DOMContentLoaded', function () {
             cadenceSpan.className = 'ppn-circle-pill-cadence';
             cadenceSpan.textContent = circle.cadence_days ? circle.cadence_days + 'd' : 'No cadence';
 
-            label.appendChild(checkbox);
-            label.appendChild(dot);
-            label.appendChild(nameSpan);
-            label.appendChild(cadenceSpan);
-            grid.appendChild(label);
+            const checkIcon = document.createElement('i');
+            checkIcon.className = 'bi bi-check-lg ppn-circle-pill-check';
+            checkIcon.setAttribute('aria-hidden', 'true');
+
+            btn.appendChild(dot);
+            btn.appendChild(nameSpan);
+            btn.appendChild(cadenceSpan);
+            btn.appendChild(checkIcon);
+            grid.appendChild(btn);
+        });
+
+        renderWizardCircleChips();
+        applyWizardCirclesRowLimit();
+    }
+
+    function syncWizardTagSuggestionStates() {
+        const container = document.getElementById('wiz-tag-suggestions');
+        if (!container) return;
+        const selectedLower = getSelectedWizardTagNamesLower();
+        container.querySelectorAll('[data-wiz-tag-suggestion]').forEach(function (btn) {
+            const nameLower = String(btn.getAttribute('data-wiz-tag-suggestion') || '').trim().toLowerCase();
+            const isSelected = selectedLower.has(nameLower);
+            btn.classList.toggle('is-selected', isSelected);
+            btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        });
+    }
+
+    function applyWizardTagsRowLimit() {
+        const container = document.getElementById('wiz-tag-suggestions');
+        const overflowBar = document.getElementById('wiz-tags-overflow');
+        if (!container) return;
+        const query = getWizardTagSearchQuery();
+        applyTwoRowLimit(container, overflowBar, {
+            maxRows: 2,
+            itemSelector: ':scope > .ppn-chip',
+            expanded: wizardTagsExpanded,
+            nounSingular: 'tag',
+            nounPlural: 'tags',
+            fallbackMaxItems: 10,
+            hasSearchQuery: query !== '',
+            onToggle: function (nextExpanded) {
+                wizardTagsExpanded = nextExpanded;
+                applyWizardTagsRowLimit();
+            },
         });
     }
 
     function renderWizardTags(tags) {
         const container = document.getElementById('wiz-tag-suggestions');
+        const overflowBar = document.getElementById('wiz-tags-overflow');
         if (!container) return;
+
+        if (Array.isArray(tags)) {
+            allWizardTags = tags;
+        }
 
         while (container.firstChild) container.removeChild(container.firstChild);
 
-        if (!tags.length) {
+        if (!allWizardTags.length) {
+            if (overflowBar) overflowBar.hidden = true;
             const empty = document.createElement('span');
             empty.className = 'text-muted-green small';
             empty.textContent = 'No saved tags yet. Type any new tag above and press Enter.';
@@ -155,11 +463,34 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
 
-        tags.forEach(function (tag) {
+        const rawQuery = getWizardTagSearchQuery();
+        const queryLower = rawQuery.toLowerCase();
+        const filtered = queryLower === ''
+            ? allWizardTags
+            : allWizardTags.filter(function (tag) {
+                const name = String(tag.name || '').toLowerCase();
+                const desc = String(tag.description || '').toLowerCase();
+                return name.indexOf(queryLower) !== -1 || desc.indexOf(queryLower) !== -1;
+            });
+
+        if (!filtered.length) {
+            if (overflowBar) overflowBar.hidden = true;
+            const empty = document.createElement('span');
+            empty.className = 'text-muted-green small';
+            empty.textContent = 'No matching saved tags — press Enter or click Add to create "' + rawQuery + '".';
+            container.appendChild(empty);
+            return;
+        }
+
+        const selectedLower = getSelectedWizardTagNamesLower();
+
+        filtered.forEach(function (tag) {
+            const isSelected = selectedLower.has(String(tag.name || '').trim().toLowerCase());
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'ppn-chip border-1';
+            btn.className = 'ppn-chip border-1' + (isSelected ? ' is-selected' : '');
             btn.setAttribute('data-wiz-tag-suggestion', tag.name);
+            btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
 
             const dot = document.createElement('span');
             dot.className = 'legend-dot';
@@ -168,9 +499,139 @@ document.addEventListener('DOMContentLoaded', function () {
             const nameSpan = document.createElement('span');
             nameSpan.textContent = tag.name;
 
+            const checkIcon = document.createElement('i');
+            checkIcon.className = 'bi bi-check-lg ppn-chip-check';
+            checkIcon.setAttribute('aria-hidden', 'true');
+
             btn.appendChild(dot);
             btn.appendChild(nameSpan);
+            btn.appendChild(checkIcon);
             container.appendChild(btn);
+        });
+
+        applyWizardTagsRowLimit();
+    }
+
+    function relayoutWizardSelectors() {
+        applyWizardCirclesRowLimit();
+        applyWizardTagsRowLimit();
+    }
+
+    let editCirclesExpanded = false;
+    let editTagsExpanded = false;
+
+    function filterAndClampEditCircles() {
+        const list = document.getElementById('contact-circles-list');
+        const overflowBar = document.getElementById('contact-circles-overflow');
+        const searchInput = document.getElementById('contact-circle-search');
+        if (!list) return;
+
+        const existingEmpty = list.querySelector('[data-circle-search-empty]');
+        if (existingEmpty) existingEmpty.remove();
+
+        const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        const cols = Array.from(list.querySelectorAll('[data-circle-col]'));
+        if (!cols.length) {
+            if (overflowBar) overflowBar.hidden = true;
+            return;
+        }
+
+        const matchingCols = [];
+        cols.forEach(function (col) {
+            const name = (col.getAttribute('data-circle-name') || col.textContent || '').toLowerCase();
+            const matches = query === '' || name.indexOf(query) !== -1;
+            col.hidden = !matches;
+            col.classList.toggle('ppn-circle-match', matches);
+            if (matches) matchingCols.push(col);
+        });
+
+        if (!matchingCols.length) {
+            if (overflowBar) overflowBar.hidden = true;
+            const empty = document.createElement('div');
+            empty.className = 'col-12 text-muted-green small';
+            empty.setAttribute('data-circle-search-empty', '1');
+            empty.textContent = 'No circles match "' + (searchInput ? searchInput.value.trim() : '') + '".';
+            list.appendChild(empty);
+            return;
+        }
+
+        applyTwoRowLimit(list, overflowBar, {
+            maxRows: 2,
+            itemSelector: ':scope > [data-circle-col].ppn-circle-match',
+            expanded: editCirclesExpanded,
+            nounSingular: 'circle',
+            nounPlural: 'circles',
+            fallbackMaxItems: 4,
+            hasSearchQuery: query !== '',
+            onToggle: function (nextExpanded) {
+                editCirclesExpanded = nextExpanded;
+                filterAndClampEditCircles();
+            },
+        });
+    }
+
+    function filterAndClampEditTags() {
+        const container = document.getElementById('contact-tag-suggestions');
+        const overflowBar = document.getElementById('contact-tags-overflow');
+        const tagInput = document.getElementById('contact-tag-input');
+        const chipsWrap = document.getElementById('contact-tag-chips');
+        if (!container) return;
+
+        const existingEmpty = container.querySelector('[data-tag-search-empty]');
+        if (existingEmpty) existingEmpty.remove();
+
+        const selectedLower = new Set();
+        if (chipsWrap) {
+            chipsWrap.querySelectorAll('[data-tag-chip]').forEach(function (el) {
+                const val = (el.getAttribute('data-tag-chip') || '').trim().toLowerCase();
+                if (val) selectedLower.add(val);
+            });
+        }
+
+        const rawQuery = tagInput ? tagInput.value.trim() : '';
+        const queryLower = rawQuery.toLowerCase();
+        const chips = Array.from(container.querySelectorAll('[data-tag-suggestion]'));
+        if (!chips.length) {
+            if (overflowBar) overflowBar.hidden = true;
+            return;
+        }
+
+        const matchingChips = [];
+        chips.forEach(function (btn) {
+            const name = String(btn.getAttribute('data-tag-suggestion') || '');
+            const nameLower = name.trim().toLowerCase();
+            const isSelected = selectedLower.has(nameLower);
+            btn.classList.toggle('is-selected', isSelected);
+            btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+
+            const matches = queryLower === '' || nameLower.indexOf(queryLower) !== -1;
+            btn.hidden = !matches;
+            btn.classList.toggle('ppn-tag-match', matches);
+            if (matches) matchingChips.push(btn);
+        });
+
+        if (!matchingChips.length) {
+            if (overflowBar) overflowBar.hidden = true;
+            const empty = document.createElement('span');
+            empty.className = 'text-muted-green small';
+            empty.setAttribute('data-tag-search-empty', '1');
+            empty.textContent = 'No matching saved tags — press Enter or click Add to create "' + rawQuery + '".';
+            container.appendChild(empty);
+            return;
+        }
+
+        applyTwoRowLimit(container, overflowBar, {
+            maxRows: 2,
+            itemSelector: ':scope > [data-tag-suggestion].ppn-tag-match',
+            expanded: editTagsExpanded,
+            nounSingular: 'tag',
+            nounPlural: 'tags',
+            fallbackMaxItems: 8,
+            hasSearchQuery: rawQuery !== '',
+            onToggle: function (nextExpanded) {
+                editTagsExpanded = nextExpanded;
+                filterAndClampEditTags();
+            },
         });
     }
 
@@ -187,6 +648,8 @@ document.addEventListener('DOMContentLoaded', function () {
         while (list.firstChild) list.removeChild(list.firstChild);
 
         if (!circles.length) {
+            const overflowBar = document.getElementById('contact-circles-overflow');
+            if (overflowBar) overflowBar.hidden = true;
             const empty = document.createElement('div');
             empty.className = 'col-12 text-muted-green small';
             empty.textContent = 'No circles created yet. Click "+ Circle" above to add one.';
@@ -198,6 +661,8 @@ document.addEventListener('DOMContentLoaded', function () {
             const idStr = String(circle.id);
             const col = document.createElement('div');
             col.className = 'col-6';
+            col.setAttribute('data-circle-col', '');
+            col.setAttribute('data-circle-name', String(circle.name || '').toLowerCase());
 
             const checkWrap = document.createElement('div');
             checkWrap.className = 'form-check-custom mb-0';
@@ -228,6 +693,8 @@ document.addEventListener('DOMContentLoaded', function () {
             col.appendChild(checkWrap);
             list.appendChild(col);
         });
+
+        filterAndClampEditCircles();
     }
 
     function renderEditFormTags(tags) {
@@ -237,6 +704,8 @@ document.addEventListener('DOMContentLoaded', function () {
         while (container.firstChild) container.removeChild(container.firstChild);
 
         if (!tags.length) {
+            const overflowBar = document.getElementById('contact-tags-overflow');
+            if (overflowBar) overflowBar.hidden = true;
             const empty = document.createElement('span');
             empty.className = 'text-muted-green small';
             empty.textContent = 'No saved tags yet. Type a tag above or click "+ Tag".';
@@ -261,6 +730,8 @@ document.addEventListener('DOMContentLoaded', function () {
             btn.appendChild(text);
             container.appendChild(btn);
         });
+
+        filterAndClampEditTags();
     }
 
     function populateFilterSelect(selectEl, items, defaultLabel) {
@@ -289,21 +760,184 @@ document.addEventListener('DOMContentLoaded', function () {
         delete selectEl.dataset.pendingValue;
     }
 
-    async function refreshWizardCircles() {
-        const circles = await fetchCircles();
-        renderWizardCircles(circles);
-        renderEditFormCircles(circles);
-        populateFilterSelect(document.getElementById('contacts-circle-filter'), circles, 'All Circles');
+    function refreshWizardCircles() {
+        if (circlesRefreshPromise) return circlesRefreshPromise;
+        circlesRefreshPromise = fetchCircles().then(function (circles) {
+            renderWizardCircles(circles);
+            renderEditFormCircles(circles);
+            populateFilterSelect(document.getElementById('contacts-circle-filter'), circles, 'All Circles');
+            return circles;
+        }).finally(function () {
+            circlesRefreshPromise = null;
+        });
+        return circlesRefreshPromise;
     }
 
-    async function refreshWizardTags() {
-        const tags = await fetchTags();
-        renderWizardTags(tags);
-        renderEditFormTags(tags);
-        populateFilterSelect(document.getElementById('contacts-tag-filter'), tags, 'All Tags');
+    function refreshWizardTags() {
+        if (tagsRefreshPromise) return tagsRefreshPromise;
+        tagsRefreshPromise = fetchTags().then(function (tags) {
+            renderWizardTags(tags);
+            renderEditFormTags(tags);
+            populateFilterSelect(document.getElementById('contacts-tag-filter'), tags, 'All Tags');
+            return tags;
+        }).finally(function () {
+            tagsRefreshPromise = null;
+        });
+        return tagsRefreshPromise;
+    }
+
+    const editCircleSearchEl = document.getElementById('contact-circle-search');
+    if (editCircleSearchEl) {
+        editCircleSearchEl.addEventListener('input', function () {
+            editCirclesExpanded = false;
+            filterAndClampEditCircles();
+        });
+        editCircleSearchEl.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+            }
+        });
+    }
+
+    const editTagInputEl = document.getElementById('contact-tag-input');
+    if (editTagInputEl) {
+        editTagInputEl.addEventListener('input', function () {
+            editTagsExpanded = false;
+            filterAndClampEditTags();
+        });
+    }
+
+    document.addEventListener('ppn:contact-form-tags-changed', filterAndClampEditTags);
+    if (contactForm) {
+        filterAndClampEditCircles();
+        filterAndClampEditTags();
     }
 
     if (wizardModalEl) {
+        const wizCirclesGridEl = document.getElementById('wiz-circles-grid');
+        const wizCircleChipsEl = document.getElementById('wiz-circle-chips');
+        const wizCircleSearchEl = document.getElementById('wiz-circle-search');
+        const wizCircleSearchClearEl = document.getElementById('wiz-circle-search-clear');
+        const wizTagInputEl = document.getElementById('wiz-tag-input');
+
+        if (wizCirclesGridEl) {
+            wizCirclesGridEl.addEventListener('click', function (event) {
+                const pill = event.target.closest('[data-wiz-circle-id]');
+                if (!pill) return;
+                event.preventDefault();
+                toggleWizardCircle(pill.getAttribute('data-wiz-circle-id'));
+            });
+        }
+
+        if (wizCircleChipsEl) {
+            wizCircleChipsEl.addEventListener('click', function (event) {
+                const removeBtn = event.target.closest('[data-wiz-circle-remove]');
+                if (!removeBtn) return;
+                event.preventDefault();
+                const idStr = String(removeBtn.getAttribute('data-wiz-circle-remove') || '');
+                if (selectedWizardCircleIds.has(idStr)) {
+                    selectedWizardCircleIds.delete(idStr);
+                    syncWizardCircleGridSelection();
+                    renderWizardCircleChips();
+                }
+            });
+        }
+
+        if (wizCircleSearchEl) {
+            wizCircleSearchEl.addEventListener('input', function () {
+                if (wizCircleSearchClearEl) {
+                    wizCircleSearchClearEl.hidden = wizCircleSearchEl.value.trim() === '';
+                }
+                wizardCirclesExpanded = false;
+                renderWizardCircles();
+            });
+
+            wizCircleSearchEl.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    const q = wizCircleSearchEl.value.trim().toLowerCase();
+                    if (!q) return;
+                    const matches = allWizardCircles.filter(function (c) {
+                        const name = String(c.name || '').toLowerCase();
+                        const desc = String(c.description || '').toLowerCase();
+                        return name.indexOf(q) !== -1 || desc.indexOf(q) !== -1;
+                    });
+                    const exactMatch = matches.find(function (c) {
+                        return String(c.name || '').trim().toLowerCase() === q;
+                    });
+                    const target = exactMatch || (matches.length === 1 ? matches[0] : null);
+                    if (target) {
+                        toggleWizardCircle(String(target.id));
+                    }
+                }
+            });
+        }
+
+        if (wizCircleSearchClearEl && wizCircleSearchEl) {
+            wizCircleSearchClearEl.addEventListener('click', function () {
+                wizCircleSearchEl.value = '';
+                wizCircleSearchClearEl.hidden = true;
+                wizardCirclesExpanded = false;
+                renderWizardCircles();
+                wizCircleSearchEl.focus();
+            });
+        }
+
+        if (wizTagInputEl) {
+            wizTagInputEl.addEventListener('input', function () {
+                wizardTagsExpanded = false;
+                renderWizardTags();
+            });
+        }
+
+        wizardModalEl.addEventListener('ppn:wizard-tags-changed', function () {
+            syncWizardTagSuggestionStates();
+        });
+
+        wizardModalEl.addEventListener('ppn:wizard-did-reset', function () {
+            selectedWizardCircleIds = new Set();
+            wizardCirclesExpanded = false;
+            wizardTagsExpanded = false;
+            if (wizCircleSearchClearEl) {
+                wizCircleSearchClearEl.hidden = true;
+            }
+            if (allWizardCircles.length > 0) {
+                renderWizardCircles();
+            } else {
+                renderWizardCircleChips();
+            }
+            if (allWizardTags.length > 0) {
+                renderWizardTags();
+            }
+        });
+
+        wizardModalEl.addEventListener('ppn:wizard-step-changed', function (event) {
+            if (event.detail && Number(event.detail.step) === 3) {
+                relayoutWizardSelectors();
+                if (typeof window.requestAnimationFrame === 'function') {
+                    window.requestAnimationFrame(relayoutWizardSelectors);
+                }
+            }
+        });
+
+        wizardModalEl.addEventListener('shown.bs.modal', function () {
+            relayoutWizardSelectors();
+        });
+
+        let resizeTimer = null;
+        window.addEventListener('resize', function () {
+            if (resizeTimer) clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function () {
+                if (wizardModalEl.classList.contains('show')) {
+                    relayoutWizardSelectors();
+                }
+                if (contactForm) {
+                    filterAndClampEditCircles();
+                    filterAndClampEditTags();
+                }
+            }, 120);
+        });
+
         wizardModalEl.addEventListener('show.bs.modal', function () {
             hideAlert(document.getElementById('wiz-api-error'));
             hideAlert(document.getElementById('wiz-api-success'));
@@ -724,14 +1358,14 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         payload.custom_attributes = customAttributes;
 
-        const circleIds = [];
-        form.querySelectorAll('input[name="circle_ids[]"]:checked').forEach(function (cb) {
+        const circleIdsSet = new Set();
+        form.querySelectorAll('input[name="circle_ids[]"]:checked, input[type="hidden"][name="circle_ids[]"]').forEach(function (cb) {
             const parsed = parseInt(cb.value, 10);
             if (!Number.isNaN(parsed) && parsed > 0) {
-                circleIds.push(parsed);
+                circleIdsSet.add(parsed);
             }
         });
-        payload.circle_ids = circleIds;
+        payload.circle_ids = Array.from(circleIdsSet);
 
         const tags = [];
         form.querySelectorAll('input[name="tags[]"]').forEach(function (inp) {
@@ -918,10 +1552,16 @@ document.addEventListener('DOMContentLoaded', function () {
             fd.append('custom_attributes', '');
         }
 
-        const checkedCircles = form.querySelectorAll('input[name="circle_ids[]"]:checked');
-        if (checkedCircles.length > 0) {
-            checkedCircles.forEach(function (cb) {
-                fd.append('circle_ids[]', cb.value);
+        const circleIdsSet = new Set();
+        form.querySelectorAll('input[name="circle_ids[]"]:checked, input[type="hidden"][name="circle_ids[]"]').forEach(function (cb) {
+            const parsed = parseInt(cb.value, 10);
+            if (!Number.isNaN(parsed) && parsed > 0) {
+                circleIdsSet.add(String(parsed));
+            }
+        });
+        if (circleIdsSet.size > 0) {
+            circleIdsSet.forEach(function (idStr) {
+                fd.append('circle_ids[]', idStr);
             });
         } else if (isEdit) {
             fd.append('circle_ids', '');

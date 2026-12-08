@@ -34,18 +34,10 @@ Route::middleware('auth.web')->group(function () {
 // Contacts & Global Search
 Route::view('/contacts', 'contacts.index')->name('contacts.index');
 
-Route::get('/search', function () {
-    $q = request('q');
-
-    return view('placeholder', [
-        'title' => $q ? 'Search: ' . $q : 'Global Search',
-        'subtitle' => 'Instant search across names, nicknames, notes, tags, companies, and locations.',
-        'icon' => 'bi-search',
-        'description' => 'Grouped search results (People, Notes, Tags, Places) are coming soon.',
-        'breadcrumbs' => [
-            ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Search', 'url' => null],
-        ],
+Route::get('/search', function (Request $request) {
+    return view('search.index', [
+        'initialQuery' => trim((string) $request->query('q', '')),
+        'initialGroup' => trim((string) $request->query('group', 'all')),
     ]);
 })->name('search');
 
@@ -78,83 +70,9 @@ Route::get('/network', function (Request $request, NetworkMapService $networkMap
 })->name('network.index');
 
 // Reminders, Reconnect Queue & Notifications
-Route::get('/reminders', function () {
-    return view('placeholder', [
-        'title' => 'Reminders',
-        'subtitle' => 'Birthdays, anniversaries, milestones, and one-time follow-ups.',
-        'icon' => 'bi-bell-fill',
-        'description' => 'The full Reminders timeline and calendar feed screen are coming soon. Create or edit reminders below.',
-        'breadcrumbs' => [
-            ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Reminders', 'url' => null],
-        ],
-        'actions' => [
-            ['label' => 'Add Reminder', 'modal' => '#reminderModal', 'mode' => 'create', 'icon' => 'bi-alarm', 'variant' => 'btn-custom-primary'],
-            [
-                'label' => 'Preview Edit Reminder',
-                'modal' => '#reminderModal',
-                'mode' => 'edit',
-                'icon' => 'bi-pencil',
-                'variant' => 'btn-custom-secondary',
-                'fields' => [
-                    'contact_id' => 6,
-                    'type' => 'One-Time Follow-Up',
-                    'title' => 'Ask Sarah how her product launch went',
-                    'remind_date' => '2026-12-15',
-                    'recurrence' => 'none',
-                    'notes' => 'Check in on London launch metrics.',
-                ],
-            ],
-        ],
-    ]);
-})->name('reminders.index');
+Route::view('/reminders', 'reminders.index')->name('reminders.index');
 
-Route::post('/reminders', function (Request $request) {
-    $validated = $request->validate([
-        'contact_id' => ['required'],
-        'title' => ['required', 'string', 'max:255'],
-        'remind_date' => ['required', 'string'],
-    ]);
-
-    return back()->with('success', 'Reminder "' . $validated['title'] . '" saved (UI preview).');
-})->name('reminders.store');
-
-Route::get('/reconnect', function () {
-    return view('placeholder', [
-        'title' => 'Reconnect Queue',
-        'subtitle' => 'Contacts due or overdue for a check-in based on your cadence rules.',
-        'icon' => 'bi-arrow-repeat',
-        'description' => 'The full Reconnect Queue table is coming soon. Log a check-in or snooze a contact below.',
-        'breadcrumbs' => [
-            ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Reconnect Queue', 'url' => null],
-        ],
-        'actions' => [
-            ['label' => 'Log Check-In', 'modal' => '#checkinModal', 'mode' => 'create', 'icon' => 'bi-check2-circle', 'variant' => 'btn-custom-primary'],
-            [
-                'label' => 'Snooze Check-In',
-                'modal' => '#checkinModal',
-                'mode' => 'edit',
-                'icon' => 'bi-clock-history',
-                'variant' => 'btn-custom-secondary',
-                'fields' => [
-                    'contact_id' => 2,
-                    'mode' => 'snooze',
-                    'snooze_duration' => '1_week',
-                ],
-            ],
-        ],
-    ]);
-})->name('reconnect.index');
-
-Route::post('/checkins', function (Request $request) {
-    $mode = $request->input('mode', 'checkin');
-    $msg = $mode === 'snooze'
-        ? 'Check-in reminder snoozed (UI preview).'
-        : 'Check-in logged and cadence timer reset (UI preview).';
-
-    return back()->with('success', $msg);
-})->name('checkins.store');
+Route::view('/reconnect', 'reconnect.index')->name('reconnect.index');
 
 Route::get('/notifications', function () {
     return view('placeholder', [
@@ -170,23 +88,7 @@ Route::get('/notifications', function () {
 })->name('notifications.index');
 
 // Import & Export
-Route::get('/data', function () {
-    return view('placeholder', [
-        'title' => 'Import / Export',
-        'subtitle' => 'Bulk import from Excel, CSV, or Apple/Google vCard and export your contacts anytime without vendor lock-in.',
-        'icon' => 'bi-arrow-down-up',
-        'description' => 'Download a live spreadsheet template, import contacts from .xlsx/.csv/.vcf, or export your full contact directory below.',
-        'breadcrumbs' => [
-            ['label' => 'Home', 'url' => route('dashboard')],
-            ['label' => 'Import / Export', 'url' => null],
-        ],
-        'actions' => [
-            ['label' => 'Import Contacts (.xlsx / .csv / .vcf)', 'modal' => '#importContactsModal', 'mode' => 'create', 'icon' => 'bi-file-earmark-arrow-up', 'variant' => 'btn-custom-primary'],
-            ['label' => 'Export CSV (.csv)', 'url' => '/api/v1/contacts/export?format=csv', 'icon' => 'bi-filetype-csv', 'variant' => 'btn-custom-light'],
-            ['label' => 'Export vCard (.vcf)', 'url' => '/api/v1/contacts/export?format=vcf', 'icon' => 'bi-person-vcard', 'variant' => 'btn-custom-light'],
-        ],
-    ]);
-})->name('data.index');
+Route::view('/data', 'data.index')->name('data.index');
 
 Route::post('/data/import', function () {
     return back()->with('success', 'Import file uploaded for preview (UI preview).');

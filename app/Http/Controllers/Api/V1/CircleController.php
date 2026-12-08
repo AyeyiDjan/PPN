@@ -16,7 +16,7 @@ class CircleController extends Controller
     {
         $search = trim((string) $request->query('q', ''));
 
-        $circles = Circle::query()
+        $query = Circle::query()
             ->when($search !== '', function ($query) use ($search): void {
                 $like = '%'.$search.'%';
                 $query->where(function ($inner) use ($like): void {
@@ -25,8 +25,32 @@ class CircleController extends Controller
                 });
             })
             ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get()
+            ->orderBy('name');
+
+        if ($request->hasAny(['page', 'per_page'])) {
+            $perPage = max(1, min(100, (int) $request->query('per_page', 6)));
+            $page = max(1, (int) $request->query('page', 1));
+            $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+
+            $circles = collect($paginator->items())
+                ->map(static fn (Circle $circle): array => $circle->toApiArray())
+                ->values();
+
+            return ApiResponse::success([
+                'circles' => $circles,
+                'total' => $paginator->total(),
+                'pagination' => [
+                    'current_page' => $paginator->currentPage(),
+                    'per_page' => $paginator->perPage(),
+                    'total' => $paginator->total(),
+                    'last_page' => $paginator->lastPage(),
+                    'from' => $paginator->firstItem(),
+                    'to' => $paginator->lastItem(),
+                ],
+            ], 'Circles retrieved.');
+        }
+
+        $circles = $query->get()
             ->map(static fn (Circle $circle): array => $circle->toApiArray())
             ->values();
 

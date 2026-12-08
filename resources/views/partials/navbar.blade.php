@@ -4,17 +4,6 @@
   $ownerFirstName = explode(' ', trim($ownerName))[0] ?: $ppn['owner']['first_name'];
   $defaultPersonAvatar = asset('assets/images/default-avatar.svg');
   $ownerAvatar = !empty($ownerUser?->photo_url) ? $ownerUser->photo_url : $defaultPersonAvatar;
-  $notifications = $ppn['notifications'] ?? [];
-  $hasUnreadNotifications = collect($notifications)->contains('unread', true);
-  $searchItems = collect($ppn['search_preview'] ?? [])->map(function ($item) {
-    return [
-      'group' => $item['group'],
-      'title' => $item['title'],
-      'subtitle' => $item['subtitle'],
-      'icon' => $item['icon'],
-      'url' => route($item['route_name']),
-    ];
-  })->values();
 @endphp
 
 <!-- START: Top Navbar Component -->
@@ -62,9 +51,9 @@
       </button>
     </form>
 
-    <div class="ppn-search-dropdown" id="global-search-dropdown" hidden>
+    <div class="ppn-search-dropdown" id="global-search-dropdown" data-search-endpoint="/api/v1/search" hidden>
       <div class="ppn-search-header">
-        <span>Quick Matches</span>
+        <span id="global-search-header">Quick Browse</span>
         <span class="ppn-search-shortcut">Press /</span>
       </div>
       <div class="ppn-search-results" id="global-search-results"></div>
@@ -72,8 +61,6 @@
         View all results <i class="bi bi-arrow-right ms-1"></i>
       </a>
     </div>
-
-    <script id="ppn-search-data" type="application/json">@json($searchItems)</script>
   </div>
 
   <!-- Right actions -->
@@ -86,33 +73,31 @@
       <button class="navbar-action-btn dropdown-toggle" type="button" data-bs-toggle="dropdown"
         aria-expanded="false" id="btn-notifications" data-bs-auto-close="outside" aria-label="Notifications">
         <i class="bi bi-bell"></i>
-        @if ($hasUnreadNotifications)
-          <span class="navbar-action-badge" id="navbar-notification-badge"></span>
-        @endif
+        <span class="navbar-action-badge d-none" id="navbar-notification-badge" aria-live="polite"></span>
       </button>
       <div class="dropdown-menu dropdown-menu-end dropdown-menu-notification p-0"
+        id="navbar-notifications-menu"
+        data-notifications-endpoint="/api/v1/notifications"
         aria-labelledby="btn-notifications">
         <div class="notification-header">
-          <h6 class="notification-title">Notifications</h6>
-          <button class="btn-clear-all" type="button" id="btn-mark-all-read">Mark all read</button>
+          <div class="d-flex align-items-center gap-2">
+            <h6 class="notification-title">Notifications</h6>
+            <span class="ppn-notif-circle is-upcoming d-none" id="navbar-notification-header-count"></span>
+          </div>
+          <button class="btn-clear-all" type="button" id="btn-mark-all-read" disabled>Mark all read</button>
         </div>
-        <div class="notification-list">
-          @foreach ($notifications as $notification)
-            <a href="{{ route($notification['route']) }}" class="notification-item">
-              <div class="notification-icon {{ $notification['bg'] }}">
-                <i class="bi {{ $notification['icon'] }}"></i>
-              </div>
-              <div class="notification-content">
-                <p class="notification-text">{!! $notification['html'] !!}</p>
-                <span class="notification-time">{{ $notification['time'] }}</span>
-              </div>
-              @if (!empty($notification['unread']))
-                <span class="notification-unread-dot"></span>
-              @endif
-            </a>
-          @endforeach
+        <div class="notification-filter-tabs" id="navbar-notification-tabs" role="tablist" aria-label="Notification Categories">
+          <button type="button" class="notification-filter-btn active" data-notif-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="notification-filter-btn" data-notif-filter="reminder" aria-pressed="false">Reminders</button>
+          <button type="button" class="notification-filter-btn" data-notif-filter="checkin" aria-pressed="false">Check-Ins</button>
         </div>
-        <a href="{{ route('notifications.index') }}" class="notification-footer">View All Notifications</a>
+        <div class="notification-list" id="navbar-notification-list">
+          <div class="notification-empty text-muted-green small">Loading notifications...</div>
+        </div>
+        <div class="notification-footer-bar">
+          <a href="{{ route('reminders.index') }}" class="notification-footer">Reminders</a>
+          <a href="{{ route('reconnect.index') }}" class="notification-footer">Reconnect Queue</a>
+        </div>
       </div>
     </div>
 

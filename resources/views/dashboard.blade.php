@@ -3,59 +3,29 @@
 @section('title', 'Home')
 
 @section('content')
-    @php
-      $dash = $ppn['dashboard'] ?? [];
-      $highlight = $dash['highlight'] ?? [];
-      $contactsStat = $dash['contacts_stat'] ?? [];
-      $reconnectStat = $dash['reconnect_stat'] ?? [];
-      $activityChart = $dash['activity_chart'] ?? [];
-      $upcomingItems = $dash['upcoming_items'] ?? [];
-      $circlesOverview = $dash['circles_overview'] ?? [];
-      $networkDonut = $dash['network_donut'] ?? [];
-      $promo = $dash['promo'] ?? [];
-
-      $dashboardChartPayload = [
-          'dateRangeDefault' => $dash['date_range_default'] ?? ['2026-11-05', '2026-12-05'],
-          'contactsSparkline' => [
-              'name' => $contactsStat['label'] ?? 'Total Contacts',
-              'data' => $contactsStat['sparkline'] ?? [112, 115, 118, 121, 124, 126, 129, 132, 134, 136, 141, 148],
-              'unit' => 'contacts',
-          ],
-          'reconnectSparkline' => [
-              'name' => $reconnectStat['label'] ?? 'Reconnect Due',
-              'data' => $reconnectStat['sparkline'] ?? [9, 8, 10, 7, 6, 8, 6, 5, 7, 6, 4, 5],
-              'unit' => 'due',
-          ],
-          'activityChart' => [
-              'categories' => $activityChart['categories'] ?? ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-              'seriesAName' => $activityChart['series_a_name'] ?? 'Interactions',
-              'seriesA' => $activityChart['series_a'] ?? [22, 28, 25, 34, 30, 38, 33, 42],
-              'seriesBName' => $activityChart['series_b_name'] ?? 'Check-Ins & Links',
-              'seriesB' => $activityChart['series_b'] ?? [14, 18, 16, 23, 20, 26, 22, 31],
-          ],
-          'networkDonut' => [
-              'labels' => $networkDonut['labels'] ?? ['Professional', 'Family', 'Social'],
-              'series' => $networkDonut['series'] ?? [47, 31, 22],
-              'counts' => $networkDonut['counts'] ?? [30, 20, 14],
-              'totalLabel' => $networkDonut['total_label'] ?? 'Total Links',
-              'totalValue' => $networkDonut['total_value'] ?? '64',
-          ],
-      ];
-    @endphp
-
+  <div id="dashboard-page" data-stats-endpoint="/api/v1/dashboard/stats">
     <!-- START: Dashboard Header Banner -->
     <div class="page-header">
       <div>
         <h1 class="page-title">Home Feed</h1>
         <p class="page-subtitle">Stay close to the people who matter across your personal and professional circles.</p>
       </div>
-      <button class="btn-date-picker" type="button" id="date-picker-trigger">
-        <i class="bi bi-calendar4-event"></i>
-        <span id="selected-date-range">{{ $dash['date_range_label'] ?? 'November 5, 2026 - December 5, 2026' }}</span>
-        <i class="bi bi-chevron-down ms-1"></i>
-      </button>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <button class="btn-date-picker" type="button" id="date-picker-trigger">
+          <i class="bi bi-calendar4-event"></i>
+          <span id="selected-date-range">Loading range...</span>
+          <i class="bi bi-chevron-down ms-1"></i>
+        </button>
+        <button type="button" class="btn-custom btn-custom-light btn-custom-sm d-none" id="date-range-reset"
+          title="Reset to last 30 days" aria-label="Reset date range">
+          <i class="bi bi-arrow-counterclockwise"></i>
+          <span>Reset</span>
+        </button>
+      </div>
     </div>
     <!-- END: Dashboard Header Banner -->
+
+    <div id="dashboard-alert" class="alert alert-danger d-none mb-4" role="alert"></div>
 
     <!-- START: Main Layout Grid (2 Columns: Dashboard + Network Sidebar) -->
     <div class="row g-4">
@@ -67,12 +37,12 @@
           <div class="col-md-4">
             <div class="card alert-green-card">
               <div class="position-relative z-index-2">
-                <span class="alert-green-badge">{{ $highlight['badge'] ?? 'Today' }}</span>
-                <div class="alert-green-date">{{ $highlight['date'] ?? 'Dec 5th 2026' }}</div>
-                <div class="alert-green-text">{{ $highlight['text'] ?? 'Adaeze Okafor turns 34 today — 4 more milestones this week' }}</div>
+                <span class="alert-green-badge" id="dashboard-highlight-badge">Today</span>
+                <div class="alert-green-date" id="dashboard-highlight-date">—</div>
+                <div class="alert-green-text" id="dashboard-highlight-text">Loading today's highlights...</div>
               </div>
-              <a href="{{ route($highlight['route'] ?? 'reminders.index') }}" class="alert-green-link z-index-2" id="alert-link-statistics">
-                <span>{{ $highlight['cta_label'] ?? 'View Reminders' }}</span>
+              <a href="{{ route('reminders.index') }}" class="alert-green-link z-index-2" id="alert-link-statistics">
+                <span id="dashboard-highlight-cta-label">View Reminders</span>
                 <i class="bi bi-arrow-right"></i>
               </a>
 
@@ -92,7 +62,7 @@
             <div class="card card-stat d-flex flex-column justify-content-between">
               <div>
                 <div class="card-header">
-                  <span class="stat-label">{{ $contactsStat['label'] ?? 'Total Contacts' }}</span>
+                  <span class="stat-label" id="dashboard-contacts-label">Total Contacts</span>
                   <div class="dropdown">
                     <button class="card-more-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false"
                       aria-label="More Options" id="btn-more-income">
@@ -108,10 +78,10 @@
                     </ul>
                   </div>
                 </div>
-                <div class="stat-value">{{ $contactsStat['value'] ?? 148 }}</div>
-                <div class="trend-badge trend-up">
-                  <i class="bi bi-arrow-up-right"></i>
-                  <span>{{ $contactsStat['trend'] ?? '+12 added this month' }}</span>
+                <div class="stat-value" id="dashboard-contacts-value">—</div>
+                <div class="trend-badge trend-up" id="dashboard-contacts-trend-badge">
+                  <i class="bi bi-arrow-up-right" id="dashboard-contacts-trend-icon"></i>
+                  <span id="dashboard-contacts-trend-text">Loading...</span>
                 </div>
               </div>
               <div class="sparkline-container sparkline-card-footer">
@@ -125,7 +95,7 @@
             <div class="card card-stat d-flex flex-column justify-content-between">
               <div>
                 <div class="card-header">
-                  <span class="stat-label">{{ $reconnectStat['label'] ?? 'Reconnect Due' }}</span>
+                  <span class="stat-label" id="dashboard-reconnect-label">Reconnect Due</span>
                   <div class="dropdown">
                     <button class="card-more-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false"
                       aria-label="More Options" id="btn-more-return">
@@ -141,10 +111,10 @@
                     </ul>
                   </div>
                 </div>
-                <div class="stat-value">{{ $reconnectStat['value'] ?? 5 }}</div>
-                <div class="trend-badge trend-down">
-                  <i class="bi bi-clock-history"></i>
-                  <span>{{ $reconnectStat['trend'] ?? '2 overdue · 3 due this week' }}</span>
+                <div class="stat-value" id="dashboard-reconnect-value">—</div>
+                <div class="trend-badge trend-down" id="dashboard-reconnect-trend-badge">
+                  <i class="bi bi-clock-history" id="dashboard-reconnect-trend-icon"></i>
+                  <span id="dashboard-reconnect-trend-text">Loading...</span>
                 </div>
               </div>
               <div class="sparkline-container sparkline-card-footer">
@@ -165,22 +135,22 @@
           <div class="col-12">
             <div class="card mb-0">
               <div class="card-header mb-2">
-                <h2 class="card-title">{{ $activityChart['title'] ?? 'Relationship Activity' }}</h2>
+                <h2 class="card-title" id="dashboard-activity-title">Relationship Activity</h2>
                 <!-- Custom Static Legends -->
                 <div class="d-flex gap-3 align-items-center">
                   <div class="chart-legend-item">
                     <span class="legend-dot bg-forest-medium"></span>
-                    <span class="chart-legend-label">{{ $activityChart['series_a_name'] ?? 'Interactions' }}</span>
+                    <span class="chart-legend-label" id="dashboard-activity-legend-a">Interactions</span>
                   </div>
                   <div class="chart-legend-item">
                     <span class="legend-dot bg-lime-accent"></span>
-                    <span class="chart-legend-label">{{ $activityChart['series_b_name'] ?? 'Check-Ins & Links' }}</span>
+                    <span class="chart-legend-label" id="dashboard-activity-legend-b">Check-Ins &amp; Links</span>
                   </div>
                 </div>
               </div>
               <div class="d-flex align-items-baseline gap-2 mb-3">
-                <span class="stat-value-amount">{{ $activityChart['headline'] ?? '214 Interactions' }}</span>
-                <span class="trend-badge trend-up fs-xs">{{ $activityChart['trend'] ?? '+24% from last month' }}</span>
+                <span class="stat-value-amount" id="dashboard-activity-headline">—</span>
+                <span class="trend-badge trend-up fs-xs" id="dashboard-activity-trend">Loading...</span>
               </div>
               <div id="revenue-chart"></div>
             </div>
@@ -209,23 +179,8 @@
               </div>
 
               <!-- Upcoming Milestones & Reconnect Items -->
-              <div class="transaction-list">
-                @foreach ($upcomingItems as $item)
-                  @if (!empty($item['modal']))
-                    <a href="#" class="transaction-item text-decoration-none" data-open-modal="{{ $item['modal'] }}" data-mode="create">
-                  @else
-                    <a href="{{ route($item['route'] ?? 'reminders.index') }}" class="transaction-item text-decoration-none">
-                  @endif
-                      <div class="transaction-icon bg-forest-light text-lime">
-                        <i class="bi {{ $item['icon'] ?? 'bi-bell-fill' }}"></i>
-                      </div>
-                      <div class="transaction-info">
-                        <div class="transaction-name">{{ $item['title'] }}</div>
-                        <div class="transaction-date">{{ $item['subtitle'] }}</div>
-                      </div>
-                      <div class="transaction-amount {{ $item['badge_class'] ?? 'text-main' }}">{{ $item['badge'] }}</div>
-                    </a>
-                @endforeach
+              <div class="transaction-list" id="dashboard-upcoming-list">
+                <div class="text-muted-green small py-3 text-center">Loading upcoming items...</div>
               </div>
 
             </div>
@@ -248,18 +203,9 @@
                 </div>
               </div>
 
-              @foreach ($circlesOverview as $bar)
-                <div class="progress-container">
-                  <div class="progress-label-row">
-                    <span class="progress-label">{{ $bar['label'] }}</span>
-                    <span class="progress-value">{{ $bar['value'] }}</span>
-                  </div>
-                  <div class="progress" role="progressbar" aria-label="{{ $bar['label'] }}" aria-valuenow="{{ $bar['percent'] }}"
-                    aria-valuemin="0" aria-valuemax="100">
-                    <div class="progress-bar {{ $bar['bar_class'] }}" style="width: {{ $bar['percent'] }}%"></div>
-                  </div>
-                </div>
-              @endforeach
+              <div id="dashboard-circles-list">
+                <div class="text-muted-green small py-3 text-center">Loading circles overview...</div>
+              </div>
             </div>
 
           </div>
@@ -275,24 +221,24 @@
           <!-- Network Breakdown Donut Chart card -->
           <div class="card flex-grow-1 d-flex flex-column justify-content-between mb-0">
             <div class="card-header mb-1">
-              <h2 class="card-title">{{ $networkDonut['title'] ?? 'Network Breakdown' }}</h2>
+              <h2 class="card-title" id="dashboard-network-title">Network Breakdown</h2>
             </div>
 
             <div id="views-chart"></div>
 
             <!-- Custom Legends below the chart -->
-            <div class="chart-legends-container">
+            <div class="chart-legends-container" id="dashboard-network-legends">
               <div class="chart-legend-item">
                 <span class="legend-dot bg-lime-accent"></span>
-                <span class="text-muted-green">{{ $networkDonut['labels'][0] ?? 'Professional' }}</span>
+                <span class="text-muted-green">Professional</span>
               </div>
               <div class="chart-legend-item">
                 <span class="legend-dot bg-forest-medium"></span>
-                <span class="text-muted-green">{{ $networkDonut['labels'][1] ?? 'Family' }}</span>
+                <span class="text-muted-green">Family</span>
               </div>
               <div class="chart-legend-item">
                 <span class="legend-dot bg-brand-orange"></span>
-                <span class="text-muted-green">{{ $networkDonut['labels'][2] ?? 'Social' }}</span>
+                <span class="text-muted-green">Social</span>
               </div>
             </div>
           </div>
@@ -308,10 +254,10 @@
               </g>
             </svg>
 
-            <h3 class="promo-title">{{ $promo['title'] ?? 'Explore how your people connect.' }}</h3>
-            <p class="promo-desc">{{ $promo['desc'] ?? 'Trace shortest relationship paths and map family, work, and social links.' }}</p>
-            <a href="{{ route($promo['route'] ?? 'network.index') }}" class="btn-promo text-decoration-none d-block" id="btn-promo-action">
-              {{ $promo['cta_label'] ?? 'Open Network Map' }}
+            <h3 class="promo-title">Explore how your people connect.</h3>
+            <p class="promo-desc">Trace shortest relationship paths and map family, work, and social links.</p>
+            <a href="{{ route('network.index') }}" class="btn-promo text-decoration-none d-block" id="btn-promo-action">
+              Open Network Map
             </a>
           </div>
         </div>
@@ -320,6 +266,5 @@
 
     </div>
     <!-- END: Main Layout Grid -->
-
-    <script id="ppn-dashboard-data" type="application/json">@json($dashboardChartPayload)</script>
+  </div>
 @endsection

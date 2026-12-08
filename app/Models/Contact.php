@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class Contact extends Model
 {
@@ -24,6 +25,8 @@ class Contact extends Model
         'cadence_mode',
         'cadence_days',
         'next_checkin_date',
+        'snoozed_until',
+        'snooze_reason',
         'last_contacted_at',
         'is_favorite',
     ];
@@ -42,6 +45,7 @@ class Contact extends Model
             'cadence_enabled' => 'boolean',
             'cadence_days' => 'integer',
             'next_checkin_date' => 'date:Y-m-d',
+            'snoozed_until' => 'date:Y-m-d',
             'last_contacted_at' => 'datetime',
             'is_favorite' => 'boolean',
         ];
@@ -92,6 +96,13 @@ class Contact extends Model
             ->orderByDesc('id');
     }
 
+    public function reminders(): HasMany
+    {
+        return $this->hasMany(Reminder::class)
+            ->orderBy('remind_date')
+            ->orderBy('id');
+    }
+
     public function outgoingRelationships(): HasMany
     {
         return $this->hasMany(Relationship::class, 'from_contact_id')
@@ -133,6 +144,49 @@ class Contact extends Model
             ->map(static fn ($days): int => (int) $days);
 
         return $circleCadences->isNotEmpty() ? $circleCadences->min() : null;
+    }
+
+    /**
+     * Lead window (in days) before a contact's next check-in date is considered "due soon".
+     */
+    public function dueSoonWindowDays(): int
+    {
+        $cadenceDays = $this->effectiveCadenceDays();
+        if ($cadenceDays === null || $cadenceDays <= 0 || $cadenceDays >= 8) {
+            return 7;
+        }
+
+        if ($cadenceDays <= 1) {
+            return 0;
+        }
+
+        return min(2, max(1, (int) floor($cadenceDays / 3)));
+    }
+
+    /**
+     * Resolve the contact's effective next check-in due date from explicit date or cadence baseline.
+     */
+    public function effectiveNextCheckinDate(): ?Carbon
+    {
+        if (! $this->cadence_enabled) {
+            return null;
+        }
+
+        if ($this->next_checkin_date !== null) {
+            return $this->next_checkin_date->copy()->startOfDay();
+        }
+
+        $days = $this->effectiveCadenceDays();
+        if ($days === null || $days <= 0) {
+            return null;
+        }
+
+        $baseline = $this->last_contacted_at ?? $this->created_at;
+        if ($baseline === null) {
+            return null;
+        }
+
+        return $baseline->copy()->startOfDay()->addDays($days);
     }
 
     /**
@@ -191,6 +245,8 @@ class Contact extends Model
             'cadence_days' => $this->cadence_days,
             'effective_cadence_days' => $this->effectiveCadenceDays(),
             'next_checkin_date' => $this->next_checkin_date?->format('Y-m-d'),
+            'snoozed_until' => $this->snoozed_until?->format('Y-m-d'),
+            'snooze_reason' => $this->snooze_reason,
             'last_contacted_at' => $this->last_contacted_at?->toIso8601String(),
             'is_favorite' => (bool) $this->is_favorite,
             'quick_actions' => $this->quickActions(),

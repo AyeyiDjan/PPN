@@ -3,6 +3,8 @@
 namespace Tests\Feature\Api\V1;
 
 use App\Models\ApiToken;
+use App\Models\Circle;
+use App\Models\Tag;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -195,10 +197,87 @@ class CirclesAndTagsApiTest extends TestCase
             ->get('/circles')
             ->assertOk()
             ->assertSee('id="circles-page"', false)
+            ->assertSee('id="circles-pagination"', false)
+            ->assertSee('id="tags-pagination"', false)
             ->assertSee('id="circleModalForm"', false)
             ->assertSee('id="circle-color"', false)
             ->assertSee('id="tagModalForm"', false)
             ->assertSee('id="tag-color"', false)
             ->assertDontSee('id="circle-icon"', false);
+    }
+
+    public function test_circles_and_tags_endpoints_support_opt_in_pagination(): void
+    {
+        $token = $this->signInOwner();
+
+        for ($i = 1; $i <= 12; $i++) {
+            $circleName = sprintf('Circle %02d', $i);
+            Circle::query()->create([
+                'name' => $circleName,
+                'slug' => Circle::generateUniqueSlug($circleName),
+                'color' => '#072F1F',
+                'sort_order' => $i,
+            ]);
+
+            $tagName = sprintf('Tag %02d', $i);
+            Tag::query()->create([
+                'name' => $tagName,
+                'slug' => Tag::generateUniqueSlug($tagName),
+                'color' => '#22C55E',
+            ]);
+        }
+
+        // Unpaginated requests continue returning all items for selectors
+        $this->withToken($token)->getJson('/api/v1/circles')
+            ->assertOk()
+            ->assertJsonPath('data.total', 12)
+            ->assertJsonCount(12, 'data.circles')
+            ->assertJsonMissingPath('data.pagination');
+
+        $this->withToken($token)->getJson('/api/v1/tags')
+            ->assertOk()
+            ->assertJsonPath('data.total', 12)
+            ->assertJsonCount(12, 'data.tags')
+            ->assertJsonMissingPath('data.pagination');
+
+        // Paginated Circles
+        $this->withToken($token)->getJson('/api/v1/circles?per_page=5&page=1')
+            ->assertOk()
+            ->assertJsonCount(5, 'data.circles')
+            ->assertJsonPath('data.total', 12)
+            ->assertJsonPath('data.pagination.current_page', 1)
+            ->assertJsonPath('data.pagination.per_page', 5)
+            ->assertJsonPath('data.pagination.total', 12)
+            ->assertJsonPath('data.pagination.last_page', 3)
+            ->assertJsonPath('data.pagination.from', 1)
+            ->assertJsonPath('data.pagination.to', 5)
+            ->assertJsonPath('data.circles.0.name', 'Circle 01');
+
+        $this->withToken($token)->getJson('/api/v1/circles?per_page=5&page=3')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.circles')
+            ->assertJsonPath('data.pagination.current_page', 3)
+            ->assertJsonPath('data.pagination.from', 11)
+            ->assertJsonPath('data.pagination.to', 12)
+            ->assertJsonPath('data.circles.0.name', 'Circle 11');
+
+        // Paginated Tags + search + pagination
+        $this->withToken($token)->getJson('/api/v1/tags?per_page=5&page=2')
+            ->assertOk()
+            ->assertJsonCount(5, 'data.tags')
+            ->assertJsonPath('data.total', 12)
+            ->assertJsonPath('data.pagination.current_page', 2)
+            ->assertJsonPath('data.pagination.last_page', 3)
+            ->assertJsonPath('data.pagination.from', 6)
+            ->assertJsonPath('data.pagination.to', 10)
+            ->assertJsonPath('data.tags.0.name', 'Tag 06');
+
+        $this->withToken($token)->getJson('/api/v1/tags?q=Tag+1&per_page=2&page=1')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.tags')
+            ->assertJsonPath('data.total', 3)
+            ->assertJsonPath('data.pagination.total', 3)
+            ->assertJsonPath('data.pagination.last_page', 2)
+            ->assertJsonPath('data.tags.0.name', 'Tag 10');
     }
 }

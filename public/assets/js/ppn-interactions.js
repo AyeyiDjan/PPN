@@ -448,7 +448,40 @@ document.addEventListener('DOMContentLoaded', function () {
     const sortEl = document.getElementById('interactions-sort');
     const paginationEl = document.getElementById('interactions-pagination');
     const defaultAvatar = interactionsPageEl.dataset.defaultAvatar || '/assets/images/default-avatar.svg';
-    let currentPage = 1;
+    const PER_PAGE_OPTIONS = [5, 8, 15, 30];
+    const PER_PAGE_STORAGE_KEY = 'ppn_interactions_per_page';
+
+    function getInitialPerPage() {
+        try {
+            const stored = parseInt(localStorage.getItem(PER_PAGE_STORAGE_KEY) || '', 10);
+            if (PER_PAGE_OPTIONS.includes(stored)) {
+                return stored;
+            }
+        } catch (e) {
+            // Ignore storage access errors
+        }
+        const fallback = parseInt(interactionsPageEl.dataset.defaultPerPage || '8', 10);
+        return PER_PAGE_OPTIONS.includes(fallback) ? fallback : 8;
+    }
+
+    function persistPerPage(value) {
+        try {
+            localStorage.setItem(PER_PAGE_STORAGE_KEY, String(value));
+        } catch (e) {
+            // Ignore storage access errors
+        }
+    }
+
+    function getInitialPage() {
+        const params = new URLSearchParams(window.location.search);
+        const parsed = parseInt(params.get('page') || '1', 10);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+    }
+
+    let currentPage = getInitialPage();
+    let perPage = getInitialPerPage();
+    let loadSeq = 0;
+    let searchDebounceTimer = null;
 
     function renderInteractions(interactions, pagination) {
         if (!listEl) return;
@@ -459,20 +492,20 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (!interactions.length) {
             const empty = document.createElement('div');
-            empty.className = 'card border-light shadow-sm p-5 text-center';
+            empty.className = 'card ppn-interaction-card p-4 text-center';
 
-            const title = document.createElement('h5');
-            title.className = 'mb-2';
+            const title = document.createElement('h6');
+            title.className = 'fw-bold text-main mb-1';
             title.textContent = 'No interactions logged yet';
 
             const desc = document.createElement('p');
-            desc.className = 'text-muted-green mb-3';
+            desc.className = 'text-muted-green small mb-3';
             desc.textContent = 'Log a call, meeting, favor, gift idea, or life update to build your timeline.';
 
             const btnWrap = document.createElement('div');
             const addBtn = document.createElement('button');
             addBtn.type = 'button';
-            addBtn.className = 'btn-custom btn-custom-primary';
+            addBtn.className = 'btn-custom btn-custom-primary btn-custom-sm';
             addBtn.setAttribute('data-open-modal', '#interactionModal');
             addBtn.setAttribute('data-mode', 'create');
             addBtn.textContent = 'Log Interaction';
@@ -488,49 +521,50 @@ document.addEventListener('DOMContentLoaded', function () {
 
         interactions.forEach(function (item) {
             const card = document.createElement('div');
-            card.className = 'card border-light shadow-sm';
+            card.className = 'card ppn-interaction-card';
 
-            const body = document.createElement('div');
-            body.className = 'card-body p-4';
-
-            // Top bar: contact + badge + date + actions
+            // Sleek single-line header: avatar + name · datetime | badge + icon buttons
             const top = document.createElement('div');
-            top.className = 'd-flex flex-wrap align-items-start justify-content-between gap-3 mb-3';
+            top.className = 'd-flex flex-wrap align-items-center justify-content-between gap-2';
 
             const contactWrap = document.createElement('div');
-            contactWrap.className = 'd-flex align-items-center gap-3 min-w-0';
+            contactWrap.className = 'd-flex align-items-center gap-2 min-w-0';
 
             const contactInfo = item.contact || {};
             const img = document.createElement('img');
             img.src = contactInfo.photo_url || defaultAvatar;
             img.alt = contactInfo.full_name || 'Contact';
-            img.className = 'rounded-circle flex-shrink-0 object-fit-cover border';
-            img.style.width = '44px';
-            img.style.height = '44px';
+            img.className = 'ppn-interaction-avatar border';
             img.onerror = function () { img.src = defaultAvatar; };
 
-            const nameCol = document.createElement('div');
-            nameCol.className = 'min-w-0';
+            const identityLine = document.createElement('div');
+            identityLine.className = 'd-flex flex-wrap align-items-baseline gap-2 min-w-0';
 
-            const nameEl = document.createElement('div');
-            nameEl.className = 'fw-bold text-main text-truncate';
+            const nameEl = document.createElement('span');
+            nameEl.className = 'fw-semibold text-main small text-truncate';
             nameEl.textContent = contactInfo.full_name || 'Unknown Contact';
 
-            const metaLine = document.createElement('div');
-            metaLine.className = 'text-muted-green small';
+            const dotEl = document.createElement('span');
+            dotEl.className = 'text-muted-green fs-xs';
+            dotEl.setAttribute('aria-hidden', 'true');
+            dotEl.textContent = '·';
+
+            const metaLine = document.createElement('span');
+            metaLine.className = 'text-muted-green fs-xs text-nowrap';
             metaLine.textContent = formatDisplayDateTime(item.occurred_at);
 
-            nameCol.appendChild(nameEl);
-            nameCol.appendChild(metaLine);
+            identityLine.appendChild(nameEl);
+            identityLine.appendChild(dotEl);
+            identityLine.appendChild(metaLine);
             contactWrap.appendChild(img);
-            contactWrap.appendChild(nameCol);
+            contactWrap.appendChild(identityLine);
 
             const rightWrap = document.createElement('div');
-            rightWrap.className = 'd-flex align-items-center gap-2 ms-auto';
+            rightWrap.className = 'd-flex align-items-center gap-1 ms-auto';
 
             const meta = typeBadgeMeta(item.type);
             const typeBadge = document.createElement('span');
-            typeBadge.className = 'badge-table ' + meta.badge + ' d-inline-flex align-items-center gap-1';
+            typeBadge.className = 'badge-table ' + meta.badge + ' d-inline-flex align-items-center gap-1 me-1';
             const typeIcon = document.createElement('i');
             typeIcon.className = 'bi ' + meta.icon;
             typeBadge.appendChild(typeIcon);
@@ -538,16 +572,19 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const editBtn = document.createElement('button');
             editBtn.type = 'button';
-            editBtn.className = 'btn-custom btn-custom-light btn-custom-sm';
+            editBtn.className = 'table-btn-action';
+            editBtn.title = 'Edit interaction';
+            editBtn.setAttribute('aria-label', 'Edit interaction');
             editBtn.setAttribute('data-edit-interaction-id', String(item.id));
             const editIcon = document.createElement('i');
             editIcon.className = 'bi bi-pencil';
             editBtn.appendChild(editIcon);
-            editBtn.appendChild(document.createTextNode(' Edit'));
 
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
-            delBtn.className = 'btn-custom btn-custom-light btn-custom-sm text-danger';
+            delBtn.className = 'table-btn-action delete';
+            delBtn.title = 'Delete interaction';
+            delBtn.setAttribute('aria-label', 'Delete interaction');
             delBtn.setAttribute('data-confirm-delete', 'true');
             delBtn.setAttribute('data-confirm-action', '#');
             delBtn.setAttribute('data-api-delete-url', '/api/v1/interactions/' + item.id);
@@ -567,27 +604,29 @@ document.addEventListener('DOMContentLoaded', function () {
 
             top.appendChild(contactWrap);
             top.appendChild(rightWrap);
-            body.appendChild(top);
+            card.appendChild(top);
+
+            const bodyContent = document.createElement('div');
+            bodyContent.className = 'mt-2 ps-0 ps-sm-5';
 
             if (item.summary) {
-                const summaryEl = document.createElement('h6');
-                summaryEl.className = 'fw-bold text-main mb-2';
+                const summaryEl = document.createElement('div');
+                summaryEl.className = 'fw-semibold text-main small mb-1';
                 summaryEl.textContent = item.summary;
-                body.appendChild(summaryEl);
+                bodyContent.appendChild(summaryEl);
             }
 
             const notesEl = document.createElement('p');
-            notesEl.className = 'text-muted-green mb-0';
-            notesEl.style.whiteSpace = 'pre-line';
+            notesEl.className = 'ppn-interaction-notes text-muted-green';
             notesEl.textContent = item.notes || '';
-            body.appendChild(notesEl);
+            bodyContent.appendChild(notesEl);
 
             if (item.followup_date || item.followup_note) {
                 const followupWrap = document.createElement('div');
-                followupWrap.className = 'mt-3 pt-2 border-top d-flex flex-wrap align-items-center gap-2 small';
+                followupWrap.className = 'ppn-interaction-followup';
 
                 const badge = document.createElement('span');
-                badge.className = 'badge-table warning d-inline-flex align-items-center gap-1';
+                badge.className = 'badge-table pending d-inline-flex align-items-center gap-1';
                 const alarmIcon = document.createElement('i');
                 alarmIcon.className = 'bi bi-alarm';
                 badge.appendChild(alarmIcon);
@@ -603,65 +642,181 @@ document.addEventListener('DOMContentLoaded', function () {
                     followupWrap.appendChild(noteSpan);
                 }
 
-                body.appendChild(followupWrap);
+                bodyContent.appendChild(followupWrap);
             }
 
-            card.appendChild(body);
+            card.appendChild(bodyContent);
             listEl.appendChild(card);
         });
 
         renderPagination(pagination);
     }
 
+    function buildPageItems(current, last) {
+        if (last <= 7) {
+            const items = [];
+            for (let p = 1; p <= last; p++) {
+                items.push(p);
+            }
+            return items;
+        }
+        if (current <= 4) {
+            return [1, 2, 3, 4, 5, 'ellipsis', last];
+        }
+        if (current >= last - 3) {
+            return [1, 'ellipsis', last - 4, last - 3, last - 2, last - 1, last];
+        }
+        return [1, 'ellipsis', current - 1, current, current + 1, 'ellipsis', last];
+    }
+
     function renderPagination(pagination) {
         if (!paginationEl) return;
         while (paginationEl.firstChild) paginationEl.removeChild(paginationEl.firstChild);
 
-        if (!pagination || pagination.last_page <= 1) {
+        if (!pagination || !pagination.total || pagination.total <= 0) {
             paginationEl.classList.add('d-none');
             return;
         }
 
         paginationEl.classList.remove('d-none');
 
+        const bar = document.createElement('div');
+        bar.className = 'table-footer-control contacts-pagination-bar';
+
+        const from = pagination.from || ((pagination.current_page - 1) * pagination.per_page + 1);
+        const to = pagination.to || Math.min(pagination.current_page * pagination.per_page, pagination.total);
+
         const info = document.createElement('span');
-        info.className = 'text-muted-green small';
-        info.textContent = 'Page ' + pagination.current_page + ' of ' + pagination.last_page + ' (' + pagination.total + ' entries)';
+        info.className = 'table-pagination-info';
+        info.textContent = 'Showing ' + from + '\u2013' + to + ' of ' + pagination.total + ' ' + (pagination.total === 1 ? 'interaction' : 'interactions');
 
-        const btns = document.createElement('div');
-        btns.className = 'd-flex gap-2';
+        const controlsWrap = document.createElement('div');
+        controlsWrap.className = 'contacts-pagination-controls';
 
+        // Per-page selector
+        const perPageWrap = document.createElement('div');
+        perPageWrap.className = 'contacts-per-page-wrap';
+
+        const perPageLabel = document.createElement('label');
+        perPageLabel.setAttribute('for', 'interactions-per-page');
+        perPageLabel.textContent = 'Per page';
+
+        const perPageSelect = document.createElement('select');
+        perPageSelect.id = 'interactions-per-page';
+        perPageSelect.className = 'form-select-custom contacts-per-page-select';
+        perPageSelect.setAttribute('aria-label', 'Interactions per page');
+
+        PER_PAGE_OPTIONS.forEach(function (size) {
+            const opt = document.createElement('option');
+            opt.value = String(size);
+            opt.textContent = String(size);
+            if (size === perPage) {
+                opt.selected = true;
+            }
+            perPageSelect.appendChild(opt);
+        });
+
+        perPageSelect.addEventListener('change', function () {
+            const nextSize = parseInt(perPageSelect.value, 10);
+            if (!PER_PAGE_OPTIONS.includes(nextSize)) return;
+            perPage = nextSize;
+            persistPerPage(perPage);
+            currentPage = 1;
+            loadInteractions({ scrollToTop: true });
+        });
+
+        perPageWrap.appendChild(perPageLabel);
+        perPageWrap.appendChild(perPageSelect);
+
+        // Numbered page navigation
+        const nav = document.createElement('nav');
+        nav.setAttribute('aria-label', 'Interactions pagination');
+
+        const ul = document.createElement('ul');
+        ul.className = 'pagination mb-0 gap-1';
+
+        const prevLi = document.createElement('li');
+        prevLi.className = 'page-item' + (pagination.current_page <= 1 ? ' disabled' : '');
         const prevBtn = document.createElement('button');
         prevBtn.type = 'button';
-        prevBtn.className = 'btn-custom btn-custom-light btn-custom-sm';
-        prevBtn.textContent = 'Previous';
+        prevBtn.className = 'page-link border-0';
+        prevBtn.setAttribute('aria-label', 'Previous page');
         prevBtn.disabled = pagination.current_page <= 1;
+        const prevIcon = document.createElement('i');
+        prevIcon.className = 'bi bi-chevron-left';
+        prevBtn.appendChild(prevIcon);
         prevBtn.addEventListener('click', function () {
-            if (currentPage > 1) {
-                currentPage--;
-                loadInteractions();
+            if (pagination.current_page > 1) {
+                currentPage = pagination.current_page - 1;
+                loadInteractions({ scrollToTop: true });
             }
         });
+        prevLi.appendChild(prevBtn);
+        ul.appendChild(prevLi);
 
+        buildPageItems(pagination.current_page, pagination.last_page).forEach(function (pageItem) {
+            const li = document.createElement('li');
+            if (pageItem === 'ellipsis') {
+                li.className = 'page-item disabled';
+                li.setAttribute('aria-hidden', 'true');
+                const span = document.createElement('span');
+                span.className = 'page-link border-0';
+                span.textContent = '\u2026';
+                li.appendChild(span);
+                ul.appendChild(li);
+                return;
+            }
+
+            const isCurrent = pageItem === pagination.current_page;
+            li.className = 'page-item' + (isCurrent ? ' active' : '');
+            const pageBtn = document.createElement('button');
+            pageBtn.type = 'button';
+            pageBtn.className = 'page-link border-0';
+            pageBtn.textContent = String(pageItem);
+            if (isCurrent) {
+                pageBtn.setAttribute('aria-current', 'page');
+            }
+            pageBtn.addEventListener('click', function () {
+                if (pageItem !== pagination.current_page) {
+                    currentPage = pageItem;
+                    loadInteractions({ scrollToTop: true });
+                }
+            });
+            li.appendChild(pageBtn);
+            ul.appendChild(li);
+        });
+
+        const nextLi = document.createElement('li');
+        nextLi.className = 'page-item' + (pagination.current_page >= pagination.last_page ? ' disabled' : '');
         const nextBtn = document.createElement('button');
         nextBtn.type = 'button';
-        nextBtn.className = 'btn-custom btn-custom-light btn-custom-sm';
-        nextBtn.textContent = 'Next';
+        nextBtn.className = 'page-link border-0';
+        nextBtn.setAttribute('aria-label', 'Next page');
         nextBtn.disabled = pagination.current_page >= pagination.last_page;
+        const nextIcon = document.createElement('i');
+        nextIcon.className = 'bi bi-chevron-right';
+        nextBtn.appendChild(nextIcon);
         nextBtn.addEventListener('click', function () {
-            if (currentPage < pagination.last_page) {
-                currentPage++;
-                loadInteractions();
+            if (pagination.current_page < pagination.last_page) {
+                currentPage = pagination.current_page + 1;
+                loadInteractions({ scrollToTop: true });
             }
         });
+        nextLi.appendChild(nextBtn);
+        ul.appendChild(nextLi);
 
-        btns.appendChild(prevBtn);
-        btns.appendChild(nextBtn);
-        paginationEl.appendChild(info);
-        paginationEl.appendChild(btns);
+        nav.appendChild(ul);
+        controlsWrap.appendChild(perPageWrap);
+        controlsWrap.appendChild(nav);
+
+        bar.appendChild(info);
+        bar.appendChild(controlsWrap);
+        paginationEl.appendChild(bar);
     }
 
-    async function loadInteractions() {
+    async function loadInteractions(options) {
+        const opts = options || {};
+        const seq = ++loadSeq;
         const base = interactionsPageEl.dataset.interactionsEndpoint || '/api/v1/interactions';
         const params = new URLSearchParams();
         const q = searchEl ? searchEl.value.trim() : '';
@@ -674,22 +829,42 @@ document.addEventListener('DOMContentLoaded', function () {
         if (type) params.set('type', type);
         if (sort) params.set('sort', sort);
         params.set('page', String(currentPage));
+        params.set('per_page', String(perPage));
 
         const response = await fetch(base + '?' + params.toString(), {
             credentials: 'same-origin',
             headers: { 'Accept': 'application/json' },
         });
+        if (seq !== loadSeq) return;
         if (handleAuthRedirect(response.status)) return;
+
         const payload = await response.json().catch(function () { return null; });
+        if (seq !== loadSeq) return;
+
         if (response.ok && payload && payload.data) {
-            renderInteractions(payload.data.interactions || [], payload.data.pagination || null);
+            const interactions = payload.data.interactions || [];
+            const pagination = payload.data.pagination || null;
+
+            if (pagination && pagination.last_page > 0 && currentPage > pagination.last_page) {
+                currentPage = pagination.last_page;
+                loadInteractions(opts);
+                return;
+            }
+
+            renderInteractions(interactions, pagination);
+            if (opts.scrollToTop && typeof window.scrollTo === 'function') {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
         }
     }
 
     if (searchEl) {
         searchEl.addEventListener('input', function () {
-            currentPage = 1;
-            loadInteractions();
+            if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+            searchDebounceTimer = setTimeout(function () {
+                currentPage = 1;
+                loadInteractions();
+            }, 180);
         });
     }
 
@@ -702,8 +877,22 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
-    document.addEventListener('ppn:interactions-updated', loadInteractions);
-    document.addEventListener('ppn:contacts-updated', loadInteractions);
+    document.addEventListener('ppn:interactions-updated', function () {
+        loadInteractions();
+    });
+    document.addEventListener('ppn:contacts-updated', function () {
+        loadInteractions();
+    });
+
+    const initialParams = new URLSearchParams(window.location.search);
+    const initialQuery = initialParams.get('q');
+    const initialType = initialParams.get('type');
+    if (initialQuery && searchEl) {
+        searchEl.value = initialQuery;
+    }
+    if (initialType && typeFilterEl && Array.from(typeFilterEl.options).some(function (opt) { return opt.value === initialType; })) {
+        typeFilterEl.value = initialType;
+    }
 
     loadInteractions();
 });

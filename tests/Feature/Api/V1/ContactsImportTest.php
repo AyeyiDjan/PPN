@@ -761,7 +761,68 @@ VCF;
         $this->withUnencryptedCookie(ApiToken::COOKIE_NAME, $token)
             ->get('/data')
             ->assertOk()
+            ->assertSee('id="data-export-page"', false)
+            ->assertSee('id="data-export-table"', false)
+            ->assertSee('id="data-export-selected-csv"', false)
+            ->assertSee('id="data-export-selected-vcf"', false)
+            ->assertSee('id="data-select-page-checkbox"', false)
             ->assertSee('/api/v1/contacts/export?format=csv', false)
             ->assertSee('/api/v1/contacts/export?format=vcf', false);
+    }
+
+    public function test_owner_can_export_selected_contact_ids_via_get_and_post_in_csv_and_vcf(): void
+    {
+        $token = $this->signInOwner();
+
+        $ada = Contact::query()->create(['full_name' => 'Adaeze Okafor']);
+        $chidi = Contact::query()->create(['full_name' => 'Chidi Nwosu']);
+        $tunde = Contact::query()->create(['full_name' => 'Tunde Bakare']);
+
+        // GET with comma-separated contact_ids exports only Ada and Tunde
+        $csvResp = $this->withToken($token)->get('/api/v1/contacts/export?format=csv&contact_ids='.$ada->id.','.$tunde->id);
+        $csvResp->assertOk();
+        $csv = $csvResp->getContent();
+        $this->assertStringContainsString('Adaeze Okafor', $csv);
+        $this->assertStringContainsString('Tunde Bakare', $csv);
+        $this->assertStringNotContainsString('Chidi Nwosu', $csv);
+
+        // POST JSON with contact_ids array exports only Chidi as VCF
+        $vcfResp = $this->withToken($token)->postJson('/api/v1/contacts/export', [
+            'format' => 'vcf',
+            'contact_ids' => [$chidi->id],
+        ]);
+        $vcfResp->assertOk();
+        $this->assertStringStartsWith('text/vcard', (string) $vcfResp->headers->get('Content-Type'));
+        $vcf = $vcfResp->getContent();
+        $this->assertStringContainsString('FN:Chidi Nwosu', $vcf);
+        $this->assertStringNotContainsString('Adaeze Okafor', $vcf);
+        $this->assertStringNotContainsString('Tunde Bakare', $vcf);
+
+        // POST JSON with exclude_contact_ids exports all except excluded contacts
+        $excludeResp = $this->withToken($token)->postJson('/api/v1/contacts/export', [
+            'format' => 'csv',
+            'exclude_contact_ids' => [$chidi->id],
+        ]);
+        $excludeResp->assertOk();
+        $excludeCsv = $excludeResp->getContent();
+        $this->assertStringContainsString('Adaeze Okafor', $excludeCsv);
+        $this->assertStringContainsString('Tunde Bakare', $excludeCsv);
+        $this->assertStringNotContainsString('Chidi Nwosu', $excludeCsv);
+
+        // Combining circle_id + exclude_contact_ids exports only non-excluded contacts in that circle
+        $work = Circle::query()->create(['name' => 'Work', 'slug' => 'work', 'color' => '#22C55E']);
+        $ada->circles()->sync([$work->id]);
+        $chidi->circles()->sync([$work->id]);
+
+        $circleExcludeResp = $this->withToken($token)->postJson('/api/v1/contacts/export', [
+            'format' => 'csv',
+            'circle_id' => $work->id,
+            'exclude_contact_ids' => [$chidi->id],
+        ]);
+        $circleExcludeResp->assertOk();
+        $circleExcludeCsv = $circleExcludeResp->getContent();
+        $this->assertStringContainsString('Adaeze Okafor', $circleExcludeCsv);
+        $this->assertStringNotContainsString('Chidi Nwosu', $circleExcludeCsv);
+        $this->assertStringNotContainsString('Tunde Bakare', $circleExcludeCsv);
     }
 }

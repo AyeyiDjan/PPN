@@ -334,11 +334,22 @@
           </div>
 
           <!-- Circles Pill Grid -->
-          <div class="mb-4">
-            <label class="form-label-custom">Circles <span class="text-muted-green fw-normal">(select all that apply)</span></label>
+          <div class="mb-4" data-wiz-circle-widget>
+            <label for="wiz-circle-search" class="form-label-custom">Circles <span class="text-muted-green fw-normal">(select all that apply)</span></label>
+            <div class="input-group-custom mb-2">
+              <span class="input-group-text-custom"><i class="bi bi-search"></i></span>
+              <input type="search" id="wiz-circle-search" class="form-control-custom"
+                placeholder="Search circles..." autocomplete="off">
+              <button type="button" class="btn-custom btn-custom-light btn-custom-sm rounded-0" id="wiz-circle-search-clear"
+                hidden aria-label="Clear circle search">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+            <div class="ppn-chip-group mb-2" id="wiz-circle-chips"></div>
             <div class="ppn-circle-grid" id="wiz-circles-grid">
               <div class="text-muted-green small">Loading circles from your database...</div>
             </div>
+            <div class="ppn-overflow-bar mt-2" id="wiz-circles-overflow" hidden></div>
           </div>
 
           <!-- Tags -->
@@ -347,7 +358,7 @@
             <div class="input-group-custom mb-2">
               <span class="input-group-text-custom"><i class="bi bi-tags"></i></span>
               <input type="text" id="wiz-tag-input" class="form-control-custom"
-                placeholder="Type a tag and press Enter...">
+                placeholder="Search or type a tag and press Enter..." autocomplete="off">
               <button type="button" class="btn-custom btn-custom-secondary btn-custom-sm rounded-0" id="wiz-tag-add-btn">
                 Add
               </button>
@@ -360,6 +371,7 @@
               <div class="ppn-chip-group" id="wiz-tag-suggestions">
                 <span class="text-muted-green small">Loading tags from your database...</span>
               </div>
+              <div class="ppn-overflow-bar mt-2" id="wiz-tags-overflow" hidden></div>
             </div>
           </div>
 
