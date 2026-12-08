@@ -528,6 +528,7 @@ class RemindersAndReconnectApiTest extends TestCase
             ->assertSee('data-default-per-page="8"', false)
             ->assertSee('id="reminders-pagination"', false)
             ->assertSee('data-reminders-endpoint="/api/v1/reminders"', false)
+            ->assertSee('assets/js/ppn-reminders.js', false)
             ->assertDontSee('coming soon');
 
         $this->withUnencryptedCookie(ApiToken::COOKIE_NAME, $token)
@@ -541,6 +542,7 @@ class RemindersAndReconnectApiTest extends TestCase
             ->assertSee('id="reconnect-tab-upcoming-badge"', false)
             ->assertSee('data-reconnect-status="recent_checkins"', false)
             ->assertSee('data-reconnect-endpoint="/api/v1/reconnect"', false)
+            ->assertSee('assets/js/ppn-reconnect.js', false)
             ->assertDontSee('id="reconnect-recent-checkins-card"', false)
             ->assertDontSee('coming soon');
     }

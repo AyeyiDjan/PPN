@@ -216,6 +216,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     let activityChart = null;
+    let currentActivityCategoriesKey = null;
     let donutChart = null;
     let contactsSparkChart = null;
     let reconnectSparkChart = null;
@@ -440,29 +441,44 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (!chartEl || typeof ApexCharts === 'undefined') return;
 
-        const categories = Array.isArray(activity.categories) ? activity.categories : [];
+        const categories = (Array.isArray(activity.categories) ? activity.categories : []).map(function (c) {
+            return String(c);
+        });
         const seriesA = Array.isArray(activity.series_a) ? activity.series_a : [];
         const seriesB = Array.isArray(activity.series_b) ? activity.series_b : [];
+        const normalizedSeriesA = categories.map(function (_, idx) {
+            return Number(seriesA[idx]) || 0;
+        });
+        const normalizedSeriesB = categories.map(function (_, idx) {
+            return Number(seriesB[idx]) || 0;
+        });
         const seriesAName = activity.series_a_name || 'Interactions';
         const seriesBName = activity.series_b_name || 'Check-Ins & Links';
+        const categoriesKey = categories.join('|');
 
-        if (activityChart) {
-            activityChart.updateOptions({
-                xaxis: {
-                    categories: categories,
-                },
-            }, false, true);
+        if (activityChart && categoriesKey === currentActivityCategoriesKey) {
             activityChart.updateSeries([
-                { name: seriesAName, data: seriesA },
-                { name: seriesBName, data: seriesB },
+                { name: seriesAName, data: normalizedSeriesA },
+                { name: seriesBName, data: normalizedSeriesB },
             ]);
             return;
         }
 
+        if (activityChart) {
+            activityChart.destroy();
+            activityChart = null;
+        }
+
+        currentActivityCategoriesKey = categoriesKey;
+
+        const columnWidth = categories.length <= 1
+            ? '20%'
+            : (categories.length === 2 ? '28%' : (categories.length <= 4 ? '36%' : '48%'));
+
         const options = {
             series: [
-                { name: seriesAName, data: seriesA },
-                { name: seriesBName, data: seriesB },
+                { name: seriesAName, data: normalizedSeriesA },
+                { name: seriesBName, data: normalizedSeriesB },
             ],
             chart: {
                 type: 'bar',
@@ -481,8 +497,9 @@ document.addEventListener('DOMContentLoaded', function () {
             plotOptions: {
                 bar: {
                     horizontal: false,
-                    columnWidth: '48%',
+                    columnWidth: columnWidth,
                     borderRadius: 0,
+                    hideZeroBarsWhenGrouped: true,
                 },
             },
             dataLabels: { enabled: false },
@@ -500,8 +517,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 padding: { top: 0, right: 0, bottom: 0, left: 0 },
             },
             xaxis: {
+                type: 'category',
                 categories: categories,
+                tickPlacement: 'between',
                 labels: {
+                    rotate: 0,
+                    trim: false,
+                    hideOverlappingLabels: true,
                     style: {
                         colors: '#6C7E75',
                         fontSize: '11px',
@@ -512,6 +534,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 axisTicks: { show: false },
             },
             yaxis: {
+                min: 0,
+                forceNiceScale: true,
                 labels: { show: false },
             },
             fill: { opacity: 1 },
