@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Reminder extends Model
 {
@@ -25,6 +26,19 @@ class Reminder extends Model
         '7_days',
         '1_day',
         'day_of',
+        '1_hour',
+        '15_mins',
+    ];
+
+    public const LEAD_TIME_DAYS = [
+        '7_days' => 7,
+        '1_day' => 1,
+        'day_of' => 0,
+    ];
+
+    public const LEAD_TIME_MINUTES = [
+        '1_hour' => 60,
+        '15_mins' => 15,
     ];
 
     public const CHANNELS = [
@@ -72,6 +86,16 @@ class Reminder extends Model
     public function contact(): BelongsTo
     {
         return $this->belongsTo(Contact::class);
+    }
+
+    public function emailLogs(): HasMany
+    {
+        return $this->hasMany(ReminderEmailLog::class);
+    }
+
+    public function hasEmailChannel(): bool
+    {
+        return in_array('email', is_array($this->channels) ? $this->channels : [], true);
     }
 
     /**

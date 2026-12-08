@@ -6,6 +6,7 @@ use App\Models\Circle;
 use App\Models\Contact;
 use App\Models\Interaction;
 use App\Models\Reminder;
+use App\Models\ReminderEmailLog;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -204,7 +205,7 @@ class ReminderService
                 'recurrence' => $data['recurrence'] ?? 'none',
                 'lead_times' => array_key_exists('lead_times', $data)
                     ? array_values((array) ($data['lead_times'] ?? []))
-                    : ['7_days', '1_day', 'day_of'],
+                    : ['7_days', '1_day', 'day_of', '1_hour', '15_mins'],
                 'channels' => array_key_exists('channels', $data)
                     ? array_values((array) ($data['channels'] ?? []))
                     : ['in_app', 'ical'],
@@ -399,7 +400,7 @@ class ReminderService
         $items = [];
 
         $reminders = Reminder::query()
-            ->with(['contact.circles', 'contact.addresses'])
+            ->with(['contact.circles', 'contact.addresses', 'emailLogs'])
             ->get();
 
         foreach ($reminders as $reminder) {
@@ -409,6 +410,22 @@ class ReminderService
 
             $daysDelta = $this->diffCalendarDays($today, $reminder->remind_date);
             [$dueLabel, $dueBadgeClass] = $this->formatDueMeta($reminder->status, $daysDelta);
+            $occurrenceDate = $reminder->remind_date->toDateString();
+
+            $sentLogs = $reminder->emailLogs
+                ->where('status', ReminderEmailLog::STATUS_SENT);
+
+            $sentLeadTimes = $sentLogs
+                ->filter(static fn (ReminderEmailLog $log): bool => $log->occurrence_date?->toDateString() === $occurrenceDate
+                    && in_array($log->lead_time, Reminder::LEAD_TIMES, true))
+                ->pluck('lead_time')
+                ->unique()
+                ->values()
+                ->all();
+
+            $lastSentAt = $sentLogs
+                ->sortByDesc('sent_at')
+                ->first()?->sent_at?->toIso8601String();
 
             $items[] = [
                 'id' => 'reminder-'.$reminder->id,
@@ -420,7 +437,7 @@ class ReminderService
                 'contact' => $this->formatContactSummary($reminder->contact),
                 'type' => $reminder->type,
                 'title' => $reminder->title,
-                'remind_date' => $reminder->remind_date->toDateString(),
+                'remind_date' => $occurrenceDate,
                 'remind_date_label' => $reminder->remind_date->format('M j, Y'),
                 'remind_time' => $reminder->remind_time,
                 'recurrence' => $reminder->recurrence ?: 'none',
@@ -438,6 +455,11 @@ class ReminderService
                 'can_reopen' => ($reminder->status ?: Reminder::STATUS_PENDING) !== Reminder::STATUS_PENDING,
                 'can_delete' => true,
                 'action_url' => null,
+                'email_delivery' => [
+                    'enabled' => $reminder->hasEmailChannel(),
+                    'sent_lead_times' => $sentLeadTimes,
+                    'last_sent_at' => $lastSentAt,
+                ],
             ];
         }
 

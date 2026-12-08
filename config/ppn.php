@@ -20,6 +20,10 @@ return [
         'max_session_timeout_minutes' => 1440,
     ],
 
+    'reminders' => [
+        'daily_digest_hour' => (int) env('PPN_REMINDER_DIGEST_HOUR', 8),
+    ],
+
     'reconnect_due_count' => 5,
 
     'notifications' => [

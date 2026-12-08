@@ -251,6 +251,22 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
 
+            if (channels.indexOf('email') !== -1 && leadTimes.length === 0) {
+                showAlert(errorEl, 'Please select at least one lead time when Email Digest is enabled.', 'danger');
+                if (modalBodyEl) modalBodyEl.scrollTop = 0;
+                return;
+            }
+
+            const timedLeadTimes = ['1_hour', '15_mins'];
+            const onlyTimedLeadTimes = leadTimes.length > 0 && leadTimes.every(function (lt) {
+                return timedLeadTimes.indexOf(lt) !== -1;
+            });
+            if (channels.indexOf('email') !== -1 && onlyTimedLeadTimes && !remindTime) {
+                showAlert(errorEl, 'Please set a reminder time when using only "1 hour before" or "15 minutes before" lead times.', 'danger');
+                if (modalBodyEl) modalBodyEl.scrollTop = 0;
+                return;
+            }
+
             const editingId = modalEl.dataset.editingReminderId || (idInput ? idInput.value : '');
             const isEdit = Boolean(editingId);
             const url = isEdit ? ('/api/v1/reminders/' + editingId) : '/api/v1/reminders';
@@ -408,6 +424,16 @@ document.addEventListener('DOMContentLoaded', function () {
             monthly: 'Monthly',
             quarterly: 'Quarterly',
         }[rec] || '';
+    }
+
+    function formatLeadTimeLabel(code) {
+        return {
+            '7_days': '7d prior',
+            '1_day': '1d prior',
+            'day_of': 'day of',
+            '1_hour': '1h before',
+            '15_mins': '15m before',
+        }[code] || code;
     }
 
     function renderSummary(summary) {
@@ -601,6 +627,26 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             if (item.source === 'reminder') {
+                const emailMeta = item.email_delivery || {};
+                const emailEnabled = Boolean(
+                    emailMeta.enabled
+                    || (Array.isArray(item.channels) && item.channels.indexOf('email') !== -1)
+                );
+                const sentLeadTimes = Array.isArray(emailMeta.sent_lead_times) ? emailMeta.sent_lead_times : [];
+
+                if (emailEnabled) {
+                    const emailBadge = document.createElement('span');
+                    emailBadge.className = 'badge-table';
+                    emailBadge.title = sentLeadTimes.length
+                        ? ('Email Digest enabled · Sent: ' + sentLeadTimes.map(formatLeadTimeLabel).join(', '))
+                        : 'Email Digest enabled';
+                    const envIcon = document.createElement('i');
+                    envIcon.className = sentLeadTimes.length ? 'bi bi-envelope-check' : 'bi bi-envelope';
+                    emailBadge.appendChild(envIcon);
+                    emailBadge.appendChild(document.createTextNode(' Email'));
+                    right.appendChild(emailBadge);
+                }
+
                 if (item.can_complete) {
                     const completeBtn = document.createElement('button');
                     completeBtn.type = 'button';
@@ -641,6 +687,26 @@ document.addEventListener('DOMContentLoaded', function () {
                         postReminderAction(item.reminder_id, 'dismiss');
                     });
                     right.appendChild(dismissBtn);
+
+                    if (emailEnabled) {
+                        const sendEmailBtn = document.createElement('button');
+                        sendEmailBtn.type = 'button';
+                        sendEmailBtn.className = 'table-btn-action';
+                        sendEmailBtn.title = 'Send reminder email & calendar invite now';
+                        sendEmailBtn.setAttribute('aria-label', 'Send reminder email now');
+                        const sIcon = document.createElement('i');
+                        sIcon.className = 'bi bi-send';
+                        sendEmailBtn.appendChild(sIcon);
+                        sendEmailBtn.addEventListener('click', async function () {
+                            sendEmailBtn.disabled = true;
+                            try {
+                                await postReminderAction(item.reminder_id, 'send-email');
+                            } finally {
+                                sendEmailBtn.disabled = false;
+                            }
+                        });
+                        right.appendChild(sendEmailBtn);
+                    }
                 }
 
                 const editBtn = document.createElement('button');

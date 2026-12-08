@@ -5,6 +5,7 @@ namespace App\Http\Requests\Api\V1\Reminders;
 use App\Models\Reminder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreReminderRequest extends FormRequest
 {
@@ -68,6 +69,62 @@ class StoreReminderRequest extends FormRequest
             'channels.*' => ['string', Rule::in(Reminder::CHANNELS)],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'status' => ['sometimes', 'string', Rule::in(Reminder::STATUSES)],
+        ];
+    }
+
+    /**
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                if ($validator->errors()->isNotEmpty()) {
+                    return;
+                }
+
+                $existing = $this->isUpdate() ? $this->route('reminder') : null;
+
+                $channels = $this->has('channels')
+                    ? array_values((array) ($this->input('channels') ?? []))
+                    : ($existing instanceof Reminder
+                        ? (is_array($existing->channels) ? array_values($existing->channels) : [])
+                        : ['in_app', 'ical']);
+
+                $leadTimes = $this->has('lead_times')
+                    ? array_values((array) ($this->input('lead_times') ?? []))
+                    : ($existing instanceof Reminder
+                        ? (is_array($existing->lead_times) ? array_values($existing->lead_times) : [])
+                        : ['7_days', '1_day', 'day_of', '1_hour', '15_mins']);
+
+                if (in_array('email', $channels, true) && $leadTimes === []) {
+                    $validator->errors()->add(
+                        'lead_times',
+                        'Select at least one lead time when Email Digest is enabled.'
+                    );
+
+                    return;
+                }
+
+                $remindTime = $this->has('remind_time')
+                    ? $this->input('remind_time')
+                    : ($existing instanceof Reminder ? $existing->remind_time : null);
+
+                $minuteLeadTimes = array_keys(Reminder::LEAD_TIME_MINUTES);
+                $onlyTimedLeadTimes = $leadTimes !== []
+                    && array_diff($leadTimes, $minuteLeadTimes) === [];
+
+                if (
+                    in_array('email', $channels, true)
+                    && $onlyTimedLeadTimes
+                    && (! is_string($remindTime) || trim($remindTime) === '')
+                ) {
+                    $validator->errors()->add(
+                        'remind_time',
+                        'Please set a reminder time when using only "1 hour before" or "15 minutes before" lead times.'
+                    );
+                }
+            },
         ];
     }
 

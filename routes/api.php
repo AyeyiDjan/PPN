@@ -114,7 +114,9 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/calendar.ics', [ReminderController::class, 'calendarIcs']);
             Route::post('/', [ReminderController::class, 'store']);
             Route::get('/{reminder}', [ReminderController::class, 'show'])->whereNumber('reminder');
+            Route::get('/{reminder}/invite.ics', [ReminderController::class, 'inviteIcs'])->whereNumber('reminder');
             Route::match(['put', 'patch'], '/{reminder}', [ReminderController::class, 'update'])->whereNumber('reminder');
+            Route::post('/{reminder}/send-email', [ReminderController::class, 'sendEmail'])->whereNumber('reminder');
             Route::post('/{reminder}/complete', [ReminderController::class, 'complete'])->whereNumber('reminder');
             Route::post('/{reminder}/reopen', [ReminderController::class, 'reopen'])->whereNumber('reminder');
             Route::post('/{reminder}/dismiss', [ReminderController::class, 'dismiss'])->whereNumber('reminder');

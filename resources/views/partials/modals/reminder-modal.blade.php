@@ -83,9 +83,17 @@
                 <input class="form-check-input-custom" type="checkbox" name="lead_times[]" value="1_day" id="lead-1d" checked>
                 <label class="form-check-label" for="lead-1d">1 day prior</label>
               </div>
-              <div class="form-check-custom mb-0">
+              <div class="form-check-custom mb-1">
                 <input class="form-check-input-custom" type="checkbox" name="lead_times[]" value="day_of" id="lead-0d" checked>
-                <label class="form-check-label" for="lead-0d">On the day</label>
+                <label class="form-check-label" for="lead-0d">On the day (morning)</label>
+              </div>
+              <div class="form-check-custom mb-1">
+                <input class="form-check-input-custom" type="checkbox" name="lead_times[]" value="1_hour" id="lead-1h" checked>
+                <label class="form-check-label" for="lead-1h">1 hour before</label>
+              </div>
+              <div class="form-check-custom mb-0">
+                <input class="form-check-input-custom" type="checkbox" name="lead_times[]" value="15_mins" id="lead-15m" checked>
+                <label class="form-check-label" for="lead-15m">15 minutes before</label>
               </div>
             </div>
           </div>
@@ -104,6 +112,9 @@
               <div class="form-check-custom mb-0">
                 <input class="form-check-input-custom" type="checkbox" name="channels[]" value="email" id="chan-email">
                 <label class="form-check-label" for="chan-email">Email Digest</label>
+              </div>
+              <div class="form-text text-muted-green fs-xs mt-1">
+                Sends email on selected lead times with an .ics calendar invite attached.
               </div>
             </div>
           </div>
