@@ -304,6 +304,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const circleFilterEl = document.getElementById('reconnect-circle-filter');
     const sortEl = document.getElementById('reconnect-sort');
     const statusTabsEl = document.getElementById('reconnect-status-tabs');
+    const sendWeeklyDigestBtn = document.getElementById('reconnect-send-weekly-digest');
 
     const kpiTotalDueEl = document.getElementById('reconnect-kpi-total-due');
     const kpiOverdueEl = document.getElementById('reconnect-kpi-overdue');
@@ -486,6 +487,28 @@ document.addEventListener('DOMContentLoaded', function () {
             document.dispatchEvent(new CustomEvent('ppn:contacts-updated'));
         } catch (err) {
             showAlert(pageAlertEl, 'Network error while updating cadence.', 'danger');
+        }
+    }
+
+    async function sendContactCheckinEmail(contactId, btnEl) {
+        if (btnEl) btnEl.disabled = true;
+        try {
+            const response = await fetch(reconnectEndpoint + '/' + contactId + '/send-email', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' },
+            });
+            if (handleAuthRedirect(response.status)) return;
+            const payload = await response.json().catch(function () { return null; });
+            if (!response.ok) {
+                showAlert(pageAlertEl, extractApiError(payload, 'Unable to send check-in reminder email.'), 'danger');
+                return;
+            }
+            showAlert(pageAlertEl, (payload && payload.message) || 'Check-in reminder email sent.', 'success');
+        } catch (err) {
+            showAlert(pageAlertEl, 'Network error while sending check-in reminder email.', 'danger');
+        } finally {
+            if (btnEl) btnEl.disabled = false;
         }
     }
 
@@ -689,7 +712,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 item.location,
                 cadenceText,
                 'Last: ' + (item.last_contacted_label || 'Never'),
-                item.next_checkin_label ? ('Due: ' + item.next_checkin_label) : '',
+                item.next_checkin_label
+                    ? ('Due: ' + item.next_checkin_label + (item.effective_checkin_time ? (' at ' + item.effective_checkin_time) : ''))
+                    : '',
             ].filter(Boolean);
 
             if (subParts.length) {
@@ -738,6 +763,21 @@ document.addEventListener('DOMContentLoaded', function () {
             checkinBtn.appendChild(ciIcon);
             checkinBtn.appendChild(document.createTextNode(' Log Check-In'));
             actions.appendChild(checkinBtn);
+
+            if (item.cadence_enabled && item.next_checkin_date) {
+                const sendEmailBtn = document.createElement('button');
+                sendEmailBtn.type = 'button';
+                sendEmailBtn.className = 'table-btn-action';
+                sendEmailBtn.title = 'Send check-in reminder email & calendar invite now';
+                sendEmailBtn.setAttribute('aria-label', 'Send check-in reminder email now');
+                const sendIcon = document.createElement('i');
+                sendIcon.className = 'bi bi-send';
+                sendEmailBtn.appendChild(sendIcon);
+                sendEmailBtn.addEventListener('click', function () {
+                    sendContactCheckinEmail(item.contact_id, sendEmailBtn);
+                });
+                actions.appendChild(sendEmailBtn);
+            }
 
             if (item.cadence_enabled) {
                 const snoozeBtn = document.createElement('button');
@@ -1049,6 +1089,30 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         }
     });
+
+    if (sendWeeklyDigestBtn) {
+        sendWeeklyDigestBtn.addEventListener('click', async function () {
+            sendWeeklyDigestBtn.disabled = true;
+            try {
+                const response = await fetch(reconnectEndpoint + '/send-weekly-digest', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json' },
+                });
+                if (handleAuthRedirect(response.status)) return;
+                const payload = await response.json().catch(function () { return null; });
+                if (!response.ok) {
+                    showAlert(pageAlertEl, extractApiError(payload, 'Unable to send weekly check-in digest.'), 'danger');
+                    return;
+                }
+                showAlert(pageAlertEl, (payload && payload.message) || 'Weekly check-in digest sent.', 'success');
+            } catch (err) {
+                showAlert(pageAlertEl, 'Network error while sending weekly check-in digest.', 'danger');
+            } finally {
+                sendWeeklyDigestBtn.disabled = false;
+            }
+        });
+    }
 
     document.addEventListener('ppn:reconnect-updated', scheduleLoadQueue);
     document.addEventListener('ppn:contacts-updated', scheduleLoadQueue);

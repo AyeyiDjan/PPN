@@ -255,7 +255,7 @@
               class="form-control-custom" value="{{ $cadenceCustomDays }}" placeholder="e.g. 45">
           </div>
 
-          <div class="mb-0">
+          <div class="mb-3">
             <label for="contact-next-checkin" class="form-label-custom">Next Check-In Date</label>
             <div class="input-group-custom">
               <span class="input-group-text-custom"><i class="bi bi-calendar4-event"></i></span>
@@ -264,6 +264,14 @@
                 value="{{ old('next_checkin_date', $contact['next_checkin_date'] ?? '') }}"
                 placeholder="Auto-calculated or pick date">
             </div>
+          </div>
+
+          <div class="mb-0">
+            <label for="contact-next-checkin-time" class="form-label-custom">Check-In Time (Optional)</label>
+            <input type="time" id="contact-next-checkin-time" name="next_checkin_time"
+              class="form-control-custom"
+              value="{{ old('next_checkin_time', $contact['next_checkin_time'] ?? '') }}">
+            <div class="form-text text-muted-green fs-xs">Defaults to 10:00 AM if left blank.</div>
           </div>
         </div>
       </div>

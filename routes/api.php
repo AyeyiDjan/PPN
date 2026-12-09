@@ -126,6 +126,8 @@ Route::prefix('v1')->group(function (): void {
         Route::prefix('reconnect')->group(function (): void {
             Route::get('/', [ReconnectController::class, 'index']);
             Route::post('/checkins', [ReconnectController::class, 'processCheckin']);
+            Route::post('/send-weekly-digest', [ReconnectController::class, 'sendWeeklyDigest']);
+            Route::post('/{contact}/send-email', [ReconnectController::class, 'sendContactEmail'])->whereNumber('contact');
             Route::patch('/{contact}/cadence', [ReconnectController::class, 'updateCadence'])->whereNumber('contact');
         });
 

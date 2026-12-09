@@ -11,3 +11,7 @@ Artisan::command('inspire', function () {
 Schedule::command('reminders:send-emails')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('checkins:send-emails')
+    ->everyMinute()
+    ->withoutOverlapping();

@@ -25,6 +25,7 @@ class Contact extends Model
         'cadence_mode',
         'cadence_days',
         'next_checkin_date',
+        'next_checkin_time',
         'snoozed_until',
         'snooze_reason',
         'last_contacted_at',
@@ -101,6 +102,13 @@ class Contact extends Model
         return $this->hasMany(Reminder::class)
             ->orderBy('remind_date')
             ->orderBy('id');
+    }
+
+    public function checkinEmailLogs(): HasMany
+    {
+        return $this->hasMany(CheckinEmailLog::class)
+            ->orderByDesc('sent_at')
+            ->orderByDesc('id');
     }
 
     public function outgoingRelationships(): HasMany
@@ -189,6 +197,36 @@ class Contact extends Model
         return $baseline->copy()->startOfDay()->addDays($days);
     }
 
+    public function effectiveCheckinTime(): string
+    {
+        if (
+            is_string($this->next_checkin_time)
+            && preg_match('/^\d{2}:\d{2}$/', trim($this->next_checkin_time)) === 1
+        ) {
+            return trim($this->next_checkin_time);
+        }
+
+        $default = trim((string) config('ppn.checkins.default_time', '10:00'));
+
+        return preg_match('/^\d{2}:\d{2}$/', $default) === 1 ? $default : '10:00';
+    }
+
+    public function effectiveNextCheckinAt(): ?Carbon
+    {
+        $date = $this->effectiveNextCheckinDate();
+        if ($date === null) {
+            return null;
+        }
+
+        $timezone = (string) config('app.timezone', 'UTC');
+
+        return Carbon::createFromFormat(
+            'Y-m-d H:i',
+            $date->toDateString().' '.$this->effectiveCheckinTime(),
+            $timezone
+        ) ?: null;
+    }
+
     /**
      * @return array{tel: ?string, mailto: ?string, whatsapp: ?string, maps: ?string}
      */
@@ -245,6 +283,8 @@ class Contact extends Model
             'cadence_days' => $this->cadence_days,
             'effective_cadence_days' => $this->effectiveCadenceDays(),
             'next_checkin_date' => $this->next_checkin_date?->format('Y-m-d'),
+            'next_checkin_time' => $this->next_checkin_time,
+            'effective_checkin_time' => $this->effectiveCheckinTime(),
             'snoozed_until' => $this->snoozed_until?->format('Y-m-d'),
             'snooze_reason' => $this->snooze_reason,
             'last_contacted_at' => $this->last_contacted_at?->toIso8601String(),

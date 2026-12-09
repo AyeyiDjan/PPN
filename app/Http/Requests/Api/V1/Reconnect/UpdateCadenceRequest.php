@@ -25,6 +25,17 @@ class UpdateCadenceRequest extends FormRequest
             $payload['next_checkin_date'] = $trimmed === '' ? null : $trimmed;
         }
 
+        if ($this->has('next_checkin_time') && is_string($this->input('next_checkin_time'))) {
+            $trimmedTime = trim($this->input('next_checkin_time'));
+            if ($trimmedTime === '') {
+                $payload['next_checkin_time'] = null;
+            } elseif (preg_match('/^(\d{2}:\d{2}):\d{2}$/', $trimmedTime, $matches) === 1) {
+                $payload['next_checkin_time'] = $matches[1];
+            } else {
+                $payload['next_checkin_time'] = $trimmedTime;
+            }
+        }
+
         if ($this->has('cadence_days') && $this->input('cadence_days') === '') {
             $payload['cadence_days'] = null;
         }
@@ -44,6 +55,7 @@ class UpdateCadenceRequest extends FormRequest
             'cadence_mode' => ['sometimes', 'string', Rule::in(['circle_default', 'custom'])],
             'cadence_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
             'next_checkin_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'next_checkin_time' => ['sometimes', 'nullable', 'date_format:H:i'],
         ];
     }
 }

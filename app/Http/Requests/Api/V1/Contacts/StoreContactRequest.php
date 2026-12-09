@@ -40,6 +40,17 @@ class StoreContactRequest extends FormRequest
             }
         }
 
+        if ($this->has('next_checkin_time') && is_string($this->input('next_checkin_time'))) {
+            $trimmedTime = trim($this->input('next_checkin_time'));
+            if ($trimmedTime === '') {
+                $payload['next_checkin_time'] = null;
+            } elseif (preg_match('/^(\d{2}:\d{2}):\d{2}$/', $trimmedTime, $matches) === 1) {
+                $payload['next_checkin_time'] = $matches[1];
+            } else {
+                $payload['next_checkin_time'] = $trimmedTime;
+            }
+        }
+
         if ($payload !== []) {
             $this->merge($payload);
         }
@@ -66,6 +77,7 @@ class StoreContactRequest extends FormRequest
             'cadence_mode' => ['sometimes', 'nullable', 'string', 'in:circle_default,custom'],
             'cadence_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
             'next_checkin_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'next_checkin_time' => ['sometimes', 'nullable', 'date_format:H:i'],
             'is_favorite' => ['sometimes', 'boolean'],
             'remove_photo' => ['sometimes', 'boolean'],
             'photo_url' => ['sometimes', 'nullable', 'url:http,https', 'max:2048'],

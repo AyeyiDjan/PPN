@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Reconnect\ProcessCheckinRequest;
 use App\Http\Requests\Api\V1\Reconnect\UpdateCadenceRequest;
 use App\Models\Contact;
+use App\Services\CheckinEmailService;
 use App\Services\ReconnectQueueService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -13,8 +14,10 @@ use Illuminate\Http\Request;
 
 class ReconnectController extends Controller
 {
-    public function __construct(private readonly ReconnectQueueService $reconnectQueueService)
-    {
+    public function __construct(
+        private readonly ReconnectQueueService $reconnectQueueService,
+        private readonly CheckinEmailService $checkinEmailService,
+    ) {
     }
 
     public function index(Request $request): JsonResponse
@@ -50,5 +53,55 @@ class ReconnectController extends Controller
         $result = $this->reconnectQueueService->updateCadence($contact, $request->validated());
 
         return ApiResponse::success($result, 'Cadence settings updated.');
+    }
+
+    public function sendWeeklyDigest(): JsonResponse
+    {
+        $result = $this->checkinEmailService->sendWeeklyDigest(force: true);
+
+        if ($result['empty']) {
+            return ApiResponse::error(
+                'No check-ins are overdue or due in the next 7 days.',
+                422,
+                'NO_CHECKINS_DUE'
+            );
+        }
+
+        if (! $result['sent']) {
+            return ApiResponse::error(
+                $result['error'] ?: 'Unable to send weekly check-ins digest.',
+                500,
+                'MAIL_DELIVERY_FAILED'
+            );
+        }
+
+        return ApiResponse::success([
+            'weekly_digest' => $result,
+        ], "Weekly check-ins list ({$result['count']} contacts) sent to {$result['recipient']}.");
+    }
+
+    public function sendContactEmail(Contact $contact): JsonResponse
+    {
+        if (! $contact->cadence_enabled || $contact->effectiveNextCheckinDate() === null) {
+            return ApiResponse::error(
+                'This contact does not have an active scheduled check-in.',
+                422,
+                'CHECKIN_NOT_SCHEDULED'
+            );
+        }
+
+        $result = $this->checkinEmailService->sendNowForContact($contact);
+
+        if (! $result['sent']) {
+            return ApiResponse::error(
+                $result['error'] ?: 'Unable to send check-in reminder email.',
+                500,
+                'MAIL_DELIVERY_FAILED'
+            );
+        }
+
+        return ApiResponse::success([
+            'email_delivery' => $result,
+        ], "Check-in reminder and .ics calendar invite sent to {$result['recipient']}.");
     }
 }

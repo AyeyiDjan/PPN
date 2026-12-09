@@ -409,6 +409,12 @@
                 </div>
               </div>
 
+              <div class="col-md-6">
+                <label for="wiz-next-checkin-time" class="form-label-custom">Check-In Time (Optional)</label>
+                <input type="time" id="wiz-next-checkin-time" name="next_checkin_time" class="form-control-custom">
+                <div class="form-text text-muted-green fs-xs">Defaults to 10:00 AM if left blank.</div>
+              </div>
+
               <div class="col-md-6" id="wiz-cadence-custom-wrap" hidden>
                 <label for="wiz-cadence-custom-days" class="form-label-custom">Custom Interval (Days)</label>
                 <input type="number" min="1" max="3650" id="wiz-cadence-custom-days" name="cadence_custom_days"

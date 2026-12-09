@@ -24,6 +24,13 @@ return [
         'daily_digest_hour' => (int) env('PPN_REMINDER_DIGEST_HOUR', 8),
     ],
 
+    'checkins' => [
+        'default_time' => env('PPN_CHECKIN_DEFAULT_TIME', '10:00'),
+        'weekly_digest_day' => (int) env('PPN_CHECKIN_WEEKLY_DAY', 1),
+        'weekly_digest_hour' => (int) env('PPN_CHECKIN_WEEKLY_HOUR', 8),
+        'daily_digest_hour' => (int) env('PPN_CHECKIN_DAILY_HOUR', 8),
+    ],
+
     'reconnect_due_count' => 5,
 
     'notifications' => [

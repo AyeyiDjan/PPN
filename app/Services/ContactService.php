@@ -57,6 +57,7 @@ class ContactService
                 'cadence_mode' => $cadenceMode,
                 'cadence_days' => $cadenceDays,
                 'next_checkin_date' => $cadenceEnabled ? ($data['next_checkin_date'] ?? null) : null,
+                'next_checkin_time' => $cadenceEnabled ? ($data['next_checkin_time'] ?? null) : null,
                 'is_favorite' => (bool) ($data['is_favorite'] ?? false),
             ]);
 
@@ -95,6 +96,7 @@ class ContactService
                 'bio',
                 'is_favorite',
                 'next_checkin_date',
+                'next_checkin_time',
             ];
 
             $updates = [];

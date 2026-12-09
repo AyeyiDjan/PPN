@@ -4,8 +4,12 @@
 
 @section('content')
     @php
-        $headerActionsHtml = '<button type="button" class="btn-custom btn-custom-primary" data-open-modal="#checkinModal" data-mode="create">'
-            . '<i class="bi bi-check2-circle"></i> Log Check-In</button>';
+        $headerActionsHtml = '<div class="d-flex flex-wrap gap-2">'
+            . '<button type="button" id="reconnect-send-weekly-digest" class="btn-custom btn-custom-light">'
+            . '<i class="bi bi-envelope"></i> Send Weekly Digest</button>'
+            . '<button type="button" class="btn-custom btn-custom-primary" data-open-modal="#checkinModal" data-mode="create">'
+            . '<i class="bi bi-check2-circle"></i> Log Check-In</button>'
+            . '</div>';
     @endphp
 
     @include('partials.page-header', [

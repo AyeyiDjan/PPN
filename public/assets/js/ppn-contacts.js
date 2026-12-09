@@ -1150,6 +1150,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 wizCadenceSelect.dispatchEvent(new Event('change', { bubbles: true }));
             }
             setWizardValue('#wiz-next-checkin', contact.next_checkin_date || '');
+            setWizardValue('#wiz-next-checkin-time', contact.next_checkin_time || '');
 
             // Step 4: Dates, Socials & Custom Attributes
             setWizardValue('#wiz-birthday', contact.birthday || '');
@@ -1225,6 +1226,7 @@ document.addEventListener('DOMContentLoaded', function () {
             'anniversary',
             'bio',
             'next_checkin_date',
+            'next_checkin_time',
         ];
         coreFields.forEach(function (field) {
             const input = form.querySelector('[name="' + field + '"]');
@@ -1387,7 +1389,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (['phones', 'emails', 'addresses'].includes(key)) {
             return 2;
         }
-        if (['circle_ids', 'circles', 'tag_ids', 'tags', 'cadence_enabled', 'cadence_mode', 'cadence_days', 'next_checkin_date'].includes(key)) {
+        if (['circle_ids', 'circles', 'tag_ids', 'tags', 'cadence_enabled', 'cadence_mode', 'cadence_days', 'next_checkin_date', 'next_checkin_time'].includes(key)) {
             return 3;
         }
         if (['birthday', 'anniversary', 'socials', 'extra_socials', 'custom_attributes'].includes(key)) {
@@ -1413,6 +1415,7 @@ document.addEventListener('DOMContentLoaded', function () {
             'anniversary',
             'bio',
             'next_checkin_date',
+            'next_checkin_time',
         ];
         coreFields.forEach(function (field) {
             const input = form.querySelector('[name="' + field + '"]');

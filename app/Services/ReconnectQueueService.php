@@ -375,6 +375,8 @@ class ReconnectQueueService
             'last_contacted_label' => $this->formatLastContactedLabel($contact->last_contacted_at, $today),
             'next_checkin_date' => $dueDate?->toDateString(),
             'next_checkin_label' => $dueDate?->format('M j, Y'),
+            'next_checkin_time' => $contact->next_checkin_time,
+            'effective_checkin_time' => $contact->effectiveCheckinTime(),
             'snoozed_until' => $contact->snoozed_until?->format('Y-m-d'),
             'snooze_reason' => $contact->snooze_reason,
             'is_snoozed' => $isSnoozed,
@@ -507,6 +509,10 @@ class ReconnectQueueService
 
         if (array_key_exists('next_checkin_date', $data)) {
             $updates['next_checkin_date'] = $data['next_checkin_date'];
+        }
+
+        if (array_key_exists('next_checkin_time', $data)) {
+            $updates['next_checkin_time'] = $data['next_checkin_time'];
         }
 
         if ($updates !== []) {
