@@ -46,3 +46,4 @@ class CheckinEmailLog extends Model
         return $this->belongsTo(Contact::class);
     }
 }
+

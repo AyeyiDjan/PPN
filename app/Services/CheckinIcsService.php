@@ -170,3 +170,4 @@ class CheckinIcsService
         return implode("\r\n ", $chunks);
     }
 }
+

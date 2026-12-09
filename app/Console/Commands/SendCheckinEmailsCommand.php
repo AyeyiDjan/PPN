@@ -126,3 +126,4 @@ class SendCheckinEmailsCommand extends Command
         return self::SUCCESS;
     }
 }
+

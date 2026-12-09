@@ -55,3 +55,4 @@ class WeeklyCheckinDigestMail extends Mailable
         );
     }
 }
+

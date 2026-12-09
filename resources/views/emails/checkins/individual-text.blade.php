@@ -30,3 +30,4 @@ Calendar invite attached:
 An .ics calendar invite ({{ $icsFilename }}) is attached to this email so you can add this check-in to your calendar.
 
 Log Check-In: {{ $reconnectUrl }}
+

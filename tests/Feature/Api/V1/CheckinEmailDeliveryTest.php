@@ -426,3 +426,4 @@ class CheckinEmailDeliveryTest extends TestCase
         $this->assertStringContainsString('BEGIN:VCALENDAR', $part->getBody());
     }
 }
+

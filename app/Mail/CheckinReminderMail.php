@@ -95,3 +95,4 @@ class CheckinReminderMail extends Mailable
         ];
     }
 }
+
