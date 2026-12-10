@@ -2534,6 +2534,7 @@ span.flatpickr-weekday {
 .table-btn-action {
     width: 32px;
     height: 32px;
+    padding: 0;
     border-radius: var(--radius-md);
     border: 1px solid rgba(11, 19, 15, 0.08);
     background-color: #FFFFFF;
@@ -2544,6 +2545,7 @@ span.flatpickr-weekday {
     font-size: 0.85rem;
     transition: all 0.2s ease-in-out;
     text-decoration: none;
+    cursor: pointer;
 }
 
 .table-btn-action:hover {
@@ -2634,6 +2636,19 @@ span.flatpickr-weekday {
     border-top: 0;
     border-radius: inherit;
     padding: 1rem 1.25rem;
+}
+
+.table-card-custom .contacts-pagination-bar {
+    border-top: 1px solid rgba(11, 19, 15, 0.06);
+    border-radius: 0;
+}
+
+.contacts-action-divider {
+    display: inline-block;
+    width: 1px;
+    height: 20px;
+    background-color: rgba(11, 19, 15, 0.1);
+    margin: 0 0.25rem;
 }
 
 .contacts-pagination-controls {
@@ -4323,6 +4338,72 @@ span.flatpickr-weekday {
 
 .ppn-import-error-list li + li {
     margin-top: 0.25rem;
+}
+
+.ppn-import-preview {
+    border: 1px solid rgba(11, 19, 15, 0.1);
+    border-radius: var(--radius-lg);
+    background-color: #FFFFFF;
+    overflow: hidden;
+}
+
+.ppn-import-preview-header {
+    padding: 0.75rem 0.9rem;
+    background-color: #F8FAF9;
+    border-bottom: 1px solid rgba(11, 19, 15, 0.08);
+}
+
+.ppn-import-preview-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.ppn-import-preview-search {
+    flex: 1 1 220px;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.82rem;
+}
+
+.ppn-import-preview-table-wrap {
+    max-height: 250px;
+    overflow: auto;
+}
+
+.ppn-import-preview-table th,
+.ppn-import-preview-table td {
+    padding: 0.55rem 0.75rem;
+    font-size: 0.82rem;
+}
+
+.ppn-import-preview-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+.ppn-preview-auto-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    background-color: rgba(249, 115, 22, 0.12);
+    color: var(--sys-orange);
+    font-size: 0.68rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.ppn-import-preview-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.55rem 0.85rem;
+    background-color: #F8FAF9;
+    border-top: 1px solid rgba(11, 19, 15, 0.08);
 }
 
 .ppn-mode-toggle {

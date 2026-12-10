@@ -38,7 +38,7 @@
          data-circles-endpoint="/api/v1/circles"
          data-tags-endpoint="/api/v1/tags"
          data-default-avatar="{{ asset('assets/images/default-avatar.svg') }}"
-         data-default-per-page="9">
+         data-default-per-page="10">
 
         <div id="contacts-page-alert" class="alert d-none mb-4" role="alert"></div>
 
@@ -79,16 +79,32 @@
             </div>
         </div>
 
-        <!-- Contacts List -->
-        <div id="contacts-list" class="row g-3">
-            <div class="col-12">
-                <div class="card border-light shadow-sm p-4 text-center text-muted-green small">
-                    Loading contacts...
-                </div>
+        <!-- Contacts Table -->
+        <div class="table-card-custom">
+            <div class="table-responsive">
+                <table class="table-custom" id="contacts-table">
+                    <thead>
+                        <tr>
+                            <th>Contact</th>
+                            <th>Phone &amp; Email</th>
+                            <th>Location</th>
+                            <th>Circles</th>
+                            <th>Tags</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="contacts-list">
+                        <tr>
+                            <td colspan="6" class="text-center text-muted-green small py-4">
+                                Loading contacts...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
-        </div>
 
-        <!-- Pagination -->
-        <div id="contacts-pagination" class="card border-light shadow-sm mt-4 d-none" aria-label="Contacts pagination container"></div>
+            <!-- Pagination -->
+            <div id="contacts-pagination" class="d-none" aria-label="Contacts pagination container"></div>
+        </div>
     </div>
 @endsection

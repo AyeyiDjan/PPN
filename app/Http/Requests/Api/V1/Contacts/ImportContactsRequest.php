@@ -22,7 +22,7 @@ class ImportContactsRequest extends FormRequest
             'import_file' => [
                 'required',
                 'file',
-                'max:10240',
+                'max:51200',
                 function (string $attribute, mixed $value, Closure $fail): void {
                     if (! $value instanceof UploadedFile) {
                         $fail('Please upload a valid .xlsx, .csv, or .vcf file.');
@@ -49,7 +49,7 @@ class ImportContactsRequest extends FormRequest
     {
         return [
             'import_file.required' => 'Please choose a completed .xlsx, .csv, or .vcf file to import.',
-            'import_file.max' => 'The import file must not exceed 10 MB.',
+            'import_file.max' => 'The import file must not exceed 50 MB.',
         ];
     }
 }

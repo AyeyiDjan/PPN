@@ -89,7 +89,10 @@ Route::prefix('v1')->group(function (): void {
             Route::match(['get', 'post'], '/export', [ContactImportController::class, 'export']);
             Route::get('/import/template', [ContactImportController::class, 'downloadTemplate']);
             Route::post('/import/prepare', [ContactImportController::class, 'prepare']);
-            Route::post('/import/batches/{batchId}/chunk', [ContactImportController::class, 'processChunk'])->whereUuid('batchId');
+            Route::post('/import/batches/{batchId}/chunk', [ContactImportController::class, 'processChunk'])
+                ->whereUuid('batchId')
+                ->withoutMiddleware('throttle:api-authenticated')
+                ->middleware('throttle:api-import-chunk');
             Route::delete('/import/batches/{batchId}', [ContactImportController::class, 'cancelBatch'])->whereUuid('batchId');
             Route::post('/import', [ContactImportController::class, 'import']);
             Route::post('/', [ContactController::class, 'store']);

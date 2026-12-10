@@ -1929,12 +1929,851 @@ document.addEventListener('DOMContentLoaded', function () {
         const importSubmitBtn = document.getElementById('import-submit-btn');
         const downloadXlsxBtn = document.getElementById('import-download-xlsx');
         const downloadCsvBtn = document.getElementById('import-download-csv');
+        const previewWrapEl = document.getElementById('import-vcf-preview');
+        const previewBadgesEl = document.getElementById('import-preview-badges');
+        const previewSearchEl = document.getElementById('import-preview-search');
+        const previewNamelessToggleBtn = document.getElementById('import-preview-nameless-toggle');
+        const previewStatusEl = document.getElementById('import-preview-status');
+        const previewTableWrapEl = previewWrapEl ? previewWrapEl.querySelector('.ppn-import-preview-table-wrap') : null;
+        const previewTbodyEl = document.getElementById('import-preview-tbody');
+        const previewFooterEl = document.getElementById('import-preview-footer');
+        const previewRangeEl = document.getElementById('import-preview-range');
+        const previewPrevBtn = document.getElementById('import-preview-prev');
+        const previewNextBtn = document.getElementById('import-preview-next');
+
+        const PREVIEW_PAGE_SIZE = 25;
+        const PREVIEW_MAX_ROWS = 10000;
 
         let selectedImportFile = null;
         let isImporting = false;
         let activeBatchId = null;
         let activeAbortController = null;
         let cancelRequested = false;
+        let previewContacts = [];
+        let previewStats = null;
+        let previewPage = 1;
+        let previewNamelessOnly = false;
+        let previewSeq = 0;
+
+        function isVcfFile(file) {
+            if (!file) return false;
+            const name = (file.name || '').toLowerCase();
+            const type = (file.type || '').toLowerCase();
+            return name.endsWith('.vcf') || type.indexOf('vcard') !== -1;
+        }
+
+        function trimVcfString(value) {
+            return String(value || '').replace(/^[\s\u00A0\u200B\uFEFF]+|[\s\u00A0\u200B\uFEFF]+$/g, '');
+        }
+
+        function findFirstUnquotedChar(str, needle) {
+            let inQuotes = false;
+            for (let i = 0; i < str.length; i++) {
+                const ch = str[i];
+                if (ch === '"') {
+                    inQuotes = !inQuotes;
+                } else if (ch === needle && !inQuotes) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        function splitVcfUnquoted(str, delimiter) {
+            const parts = [];
+            let buf = '';
+            let inQuotes = false;
+            for (let i = 0; i < str.length; i++) {
+                const ch = str[i];
+                if (ch === '"') {
+                    inQuotes = !inQuotes;
+                    buf += ch;
+                } else if (ch === delimiter && !inQuotes) {
+                    parts.push(buf);
+                    buf = '';
+                } else {
+                    buf += ch;
+                }
+            }
+            parts.push(buf);
+            return parts;
+        }
+
+        function unescapeVcfText(text) {
+            return String(text || '').replace(/\\([\\nN,;:])/g, function (_, ch) {
+                if (ch === 'n' || ch === 'N') return '\n';
+                return ch;
+            });
+        }
+
+        function splitVcfEscaped(raw, delimiter) {
+            const delim = delimiter || ';';
+            const parts = [];
+            let buf = '';
+            for (let i = 0; i < raw.length; i++) {
+                const ch = raw[i];
+                if (ch === '\\' && i + 1 < raw.length) {
+                    buf += ch + raw[i + 1];
+                    i++;
+                    continue;
+                }
+                if (ch === delim) {
+                    parts.push(buf);
+                    buf = '';
+                    continue;
+                }
+                buf += ch;
+            }
+            parts.push(buf);
+            return parts.map(function (part) {
+                return trimVcfString(unescapeVcfText(part));
+            });
+        }
+
+        function decodeQuotedPrintable(str) {
+            const bytes = [];
+            for (let i = 0; i < str.length; i++) {
+                const ch = str[i];
+                if (ch === '=' && i + 2 < str.length && /^[0-9A-Fa-f]{2}$/.test(str.slice(i + 1, i + 3))) {
+                    bytes.push(parseInt(str.slice(i + 1, i + 3), 16));
+                    i += 2;
+                } else {
+                    const code = str.charCodeAt(i);
+                    if (code < 128) {
+                        bytes.push(code);
+                    } else if (typeof TextEncoder !== 'undefined') {
+                        const encoded = new TextEncoder().encode(ch);
+                        for (let k = 0; k < encoded.length; k++) {
+                            bytes.push(encoded[k]);
+                        }
+                    } else {
+                        bytes.push(code & 0xff);
+                    }
+                }
+            }
+            if (typeof TextDecoder !== 'undefined') {
+                try {
+                    return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+                } catch (err) {
+                    // Fall through to Latin-1 fallback
+                }
+            }
+            return bytes.map(function (b) { return String.fromCharCode(b); }).join('');
+        }
+
+        function unfoldVcfLines(rawLines) {
+            const unfolded = [];
+            let inQpContinuation = false;
+
+            for (let i = 0; i < rawLines.length; i++) {
+                const line = rawLines[i];
+                if (line !== '' && (line[0] === ' ' || line[0] === '\t') && unfolded.length > 0) {
+                    const lastIdx = unfolded.length - 1;
+                    unfolded[lastIdx] += line.slice(1);
+                    if (inQpContinuation) {
+                        inQpContinuation = unfolded[lastIdx].endsWith('=');
+                    }
+                    continue;
+                }
+
+                if (inQpContinuation && unfolded.length > 0) {
+                    const lastIdx = unfolded.length - 1;
+                    unfolded[lastIdx] = unfolded[lastIdx].slice(0, -1) + line;
+                    inQpContinuation = line.endsWith('=');
+                    continue;
+                }
+
+                unfolded.push(line);
+                const colonPos = findFirstUnquotedChar(line, ':');
+                const headerPart = colonPos !== -1 ? line.slice(0, colonPos).toUpperCase() : '';
+                inQpContinuation = headerPart !== ''
+                    && headerPart.indexOf('QUOTED-PRINTABLE') !== -1
+                    && line.endsWith('=');
+            }
+
+            return unfolded;
+        }
+
+        function parseVcfPropertyLine(line) {
+            const colonPos = findFirstUnquotedChar(line, ':');
+            if (colonPos === -1) return null;
+
+            const header = line.slice(0, colonPos);
+            let rawValue = line.slice(colonPos + 1);
+            const segments = splitVcfUnquoted(header, ';');
+            if (!segments.length) return null;
+
+            const namePart = trimVcfString(segments.shift());
+            if (!namePart) return null;
+
+            let name = namePart.toUpperCase();
+            const dotPos = namePart.indexOf('.');
+            if (dotPos !== -1) {
+                name = trimVcfString(namePart.slice(dotPos + 1)).toUpperCase();
+            }
+
+            let isPref = false;
+            let isQuotedPrintable = false;
+
+            for (let i = 0; i < segments.length; i++) {
+                const param = trimVcfString(segments[i]);
+                if (!param) continue;
+
+                const eqPos = param.indexOf('=');
+                if (eqPos !== -1) {
+                    const key = trimVcfString(param.slice(0, eqPos)).toUpperCase();
+                    const val = trimVcfString(param.slice(eqPos + 1)).replace(/^["']+|["']+$/g, '');
+                    if (key === 'TYPE') {
+                        const typeTokens = val.split(',');
+                        for (let t = 0; t < typeTokens.length; t++) {
+                            if (trimVcfString(typeTokens[t]).toUpperCase() === 'PREF') {
+                                isPref = true;
+                            }
+                        }
+                    } else if (key === 'ENCODING' && val.toUpperCase() === 'QUOTED-PRINTABLE') {
+                        isQuotedPrintable = true;
+                    } else if (key === 'PREF') {
+                        isPref = true;
+                    }
+                } else {
+                    const token = param.toUpperCase();
+                    if (token === 'PREF') {
+                        isPref = true;
+                    } else if (token === 'QUOTED-PRINTABLE') {
+                        isQuotedPrintable = true;
+                    }
+                }
+            }
+
+            if (isQuotedPrintable) {
+                rawValue = decodeQuotedPrintable(rawValue);
+            }
+
+            return {
+                name: name,
+                isPref: isPref,
+                raw: rawValue,
+            };
+        }
+
+        function normalizeCardForPreview(rawLines, cardNumber) {
+            const lines = unfoldVcfLines(rawLines);
+            let fn = '';
+            let structuredName = '';
+            let nickname = '';
+            let company = '';
+            let jobTitle = '';
+            const phones = [];
+            const emails = [];
+            const addresses = [];
+            const socialUrls = [];
+            const notes = [];
+            let hasOtherContent = false;
+
+            for (let i = 0; i < lines.length; i++) {
+                const trimmed = trimVcfString(lines[i]);
+                if (!trimmed) continue;
+
+                const prop = parseVcfPropertyLine(trimmed);
+                if (!prop) continue;
+
+                const name = prop.name;
+                if (name === 'VERSION' || name === 'PHOTO' || name === 'SOUND' || name === 'KEY' || name === 'LOGO' || name === 'X-ABLABEL') {
+                    continue;
+                }
+
+                switch (name) {
+                    case 'FN':
+                        if (!fn) fn = trimVcfString(unescapeVcfText(prop.raw));
+                        break;
+                    case 'N':
+                        if (!structuredName) {
+                            const parts = splitVcfEscaped(prop.raw, ';');
+                            const ordered = [parts[3] || '', parts[1] || '', parts[2] || '', parts[0] || '', parts[4] || '']
+                                .map(trimVcfString)
+                                .filter(Boolean);
+                            structuredName = trimVcfString(ordered.join(' '));
+                        }
+                        break;
+                    case 'NICKNAME':
+                        if (!nickname) {
+                            const nickParts = splitVcfEscaped(prop.raw, ',');
+                            if (nickParts[0]) nickname = trimVcfString(nickParts[0]).slice(0, 100);
+                        }
+                        break;
+                    case 'ORG':
+                        if (!company) {
+                            const orgParts = splitVcfEscaped(prop.raw, ';').map(trimVcfString).filter(Boolean);
+                            if (orgParts.length) company = orgParts[0].slice(0, 150);
+                        }
+                        break;
+                    case 'TITLE':
+                        if (!jobTitle) {
+                            const titleVal = trimVcfString(unescapeVcfText(prop.raw));
+                            if (titleVal) jobTitle = titleVal.slice(0, 150);
+                        }
+                        break;
+                    case 'TEL': {
+                        const num = trimVcfString(unescapeVcfText(prop.raw).replace(/^tel:/i, ''));
+                        if (num) phones.push({ number: num.slice(0, 50), isPref: prop.isPref });
+                        break;
+                    }
+                    case 'EMAIL': {
+                        const addr = trimVcfString(unescapeVcfText(prop.raw).replace(/^mailto:/i, '')).toLowerCase();
+                        if (addr) emails.push({ address: addr.slice(0, 255), isPref: prop.isPref });
+                        break;
+                    }
+                    case 'ADR': {
+                        const adrParts = splitVcfEscaped(prop.raw, ';');
+                        const poBox = adrParts[0] || '';
+                        const extended = adrParts[1] || '';
+                        const street = adrParts[2] || '';
+                        const city = adrParts[3] || '';
+                        const state = adrParts[4] || '';
+                        const postal = adrParts[5] || '';
+                        const country = adrParts[6] || '';
+                        const streetLine = [street, extended, poBox].filter(Boolean).join(', ');
+                        if (streetLine || city || state || postal || country) {
+                            addresses.push([streetLine, city, country].filter(Boolean).join(', '));
+                        }
+                        break;
+                    }
+                    case 'URL':
+                    case 'X-SOCIALPROFILE': {
+                        const url = trimVcfString(unescapeVcfText(prop.raw));
+                        if (url) socialUrls.push(url.slice(0, 500));
+                        break;
+                    }
+                    case 'NOTE': {
+                        const note = trimVcfString(unescapeVcfText(prop.raw));
+                        if (note) notes.push(note);
+                        break;
+                    }
+                    case 'BDAY':
+                    case 'ANNIVERSARY':
+                    case 'X-ABDATE':
+                    case 'GENDER':
+                    case 'X-GENDER':
+                    case 'CATEGORIES':
+                        if (trimVcfString(unescapeVcfText(prop.raw))) {
+                            hasOtherContent = true;
+                        }
+                        break;
+                }
+            }
+
+            const hasAnyContent = Boolean(
+                fn || structuredName || nickname || company || jobTitle
+                || phones.length || emails.length || addresses.length
+                || socialUrls.length || notes.length || hasOtherContent
+            );
+            if (!hasAnyContent) return null;
+
+            const primaryPhoneObj = phones.find(function (p) { return p.isPref; }) || phones[0] || null;
+            const primaryEmailObj = emails.find(function (e) { return e.isPref; }) || emails[0] || null;
+            const primaryPhone = primaryPhoneObj ? primaryPhoneObj.number : '';
+            const primaryEmail = primaryEmailObj ? primaryEmailObj.address : '';
+
+            let firstNoteLine = '';
+            if (notes.length) {
+                const noteLines = notes[0].split(/\r\n|\n|\r/);
+                for (let n = 0; n < noteLines.length; n++) {
+                    const cleanNote = trimVcfString(noteLines[n]);
+                    if (cleanNote) {
+                        firstNoteLine = cleanNote;
+                        break;
+                    }
+                }
+            }
+
+            const isAutoNamed = !fn && !structuredName && !company && !nickname;
+            const candidates = [
+                fn,
+                structuredName,
+                company,
+                nickname,
+                primaryPhone,
+                primaryEmail,
+                jobTitle,
+                addresses[0] || '',
+                socialUrls[0] || '',
+                firstNoteLine,
+            ];
+
+            let fullName = '';
+            for (let c = 0; c < candidates.length; c++) {
+                const cleaned = trimVcfString(candidates[c]);
+                if (cleaned) {
+                    fullName = cleaned;
+                    break;
+                }
+            }
+            if (!fullName) {
+                fullName = 'Unnamed Contact #' + cardNumber;
+            }
+            if (fullName.length > 150) {
+                fullName = fullName.slice(0, 150);
+            }
+
+            const subtitle = [jobTitle, company].filter(Boolean).join(' \u00B7 ');
+            const searchText = [fullName, nickname, company, jobTitle, primaryPhone, primaryEmail]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+
+            return {
+                row: cardNumber,
+                fullName: fullName,
+                subtitle: subtitle,
+                phone: primaryPhone,
+                phoneCount: phones.length,
+                email: primaryEmail,
+                emailCount: emails.length,
+                isAutoNamed: isAutoNamed,
+                searchText: searchText,
+            };
+        }
+
+        async function parseVcfFileForPreview(file) {
+            const contacts = [];
+            let cardIndex = 0;
+            let blankSkipped = 0;
+            let namelessCount = 0;
+            let inCard = false;
+            let currentLines = [];
+            let skipBinaryContinuation = false;
+
+            function flushCard() {
+                if (!inCard) return;
+                cardIndex++;
+                const record = normalizeCardForPreview(currentLines, cardIndex);
+                if (!record) {
+                    blankSkipped++;
+                } else {
+                    if (record.isAutoNamed) namelessCount++;
+                    contacts.push(record);
+                }
+                inCard = false;
+                currentLines = [];
+                skipBinaryContinuation = false;
+            }
+
+            function processLine(line) {
+                const upperTrimmed = line.trim().toUpperCase();
+                if (!inCard) {
+                    if (upperTrimmed === 'BEGIN:VCARD') {
+                        inCard = true;
+                        currentLines = [];
+                        skipBinaryContinuation = false;
+                    }
+                    return;
+                }
+
+                if (upperTrimmed === 'END:VCARD') {
+                    flushCard();
+                    return;
+                }
+
+                if (upperTrimmed === 'BEGIN:VCARD') {
+                    flushCard();
+                    inCard = true;
+                    currentLines = [];
+                    skipBinaryContinuation = false;
+                    return;
+                }
+
+                if (skipBinaryContinuation) {
+                    if (line !== '' && (line[0] === ' ' || line[0] === '\t')) {
+                        return;
+                    }
+                    if (line.trim() === '') {
+                        skipBinaryContinuation = false;
+                        return;
+                    }
+                    if (findFirstUnquotedChar(line, ':') === -1) {
+                        return;
+                    }
+                    skipBinaryContinuation = false;
+                }
+
+                const colonPos = findFirstUnquotedChar(line, ':');
+                if (colonPos !== -1) {
+                    const header = line.slice(0, colonPos);
+                    const semiPos = findFirstUnquotedChar(header, ';');
+                    let namePart = (semiPos !== -1 ? header.slice(0, semiPos) : header).trim();
+                    const dotPos = namePart.indexOf('.');
+                    if (dotPos !== -1) {
+                        namePart = namePart.slice(dotPos + 1).trim();
+                    }
+                    const upperName = namePart.toUpperCase();
+                    if (upperName === 'PHOTO' || upperName === 'SOUND' || upperName === 'KEY' || upperName === 'LOGO') {
+                        skipBinaryContinuation = true;
+                        return;
+                    }
+                }
+
+                currentLines.push(line);
+            }
+
+            if (typeof file.stream === 'function' && typeof TextDecoder !== 'undefined') {
+                const reader = file.stream().getReader();
+                const decoder = new TextDecoder('utf-8');
+                let buffer = '';
+                let isFirstChunk = true;
+
+                while (true) {
+                    const result = await reader.read();
+                    const done = result.done;
+                    let textChunk = done ? decoder.decode() : decoder.decode(result.value, { stream: true });
+
+                    if (isFirstChunk) {
+                        isFirstChunk = false;
+                        if (textChunk.charCodeAt(0) === 0xFEFF) {
+                            textChunk = textChunk.slice(1);
+                        }
+                    }
+
+                    buffer += textChunk;
+
+                    if (!done) {
+                        let carry = '';
+                        if (buffer.endsWith('\r')) {
+                            carry = '\r';
+                            buffer = buffer.slice(0, -1);
+                        }
+                        const parts = buffer.replace(/\r\n|\r/g, '\n').split('\n');
+                        if (parts.length <= 1) {
+                            buffer += carry;
+                            continue;
+                        }
+                        buffer = parts.pop() + carry;
+                        for (let i = 0; i < parts.length; i++) {
+                            processLine(parts[i]);
+                        }
+                    } else {
+                        const finalParts = buffer !== '' ? buffer.replace(/\r\n|\r/g, '\n').split('\n') : [];
+                        buffer = '';
+                        for (let i = 0; i < finalParts.length; i++) {
+                            processLine(finalParts[i]);
+                        }
+                        break;
+                    }
+                }
+            } else {
+                let text = await file.text();
+                if (text.charCodeAt(0) === 0xFEFF) {
+                    text = text.slice(1);
+                }
+                const lines = text.replace(/\r\n|\r/g, '\n').split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    processLine(lines[i]);
+                }
+            }
+
+            return {
+                contacts: contacts,
+                totalValidCount: contacts.length,
+                namelessCount: namelessCount,
+                blankSkipped: blankSkipped,
+                exceedsMaxRows: contacts.length > PREVIEW_MAX_ROWS,
+            };
+        }
+
+        function clearVcfPreview() {
+            previewSeq++;
+            previewContacts = [];
+            previewStats = null;
+            previewPage = 1;
+            previewNamelessOnly = false;
+
+            if (previewSearchEl) previewSearchEl.value = '';
+            if (previewNamelessToggleBtn) {
+                previewNamelessToggleBtn.classList.add('d-none');
+                previewNamelessToggleBtn.classList.remove('active');
+                previewNamelessToggleBtn.setAttribute('aria-pressed', 'false');
+            }
+            if (previewBadgesEl) {
+                while (previewBadgesEl.firstChild) previewBadgesEl.removeChild(previewBadgesEl.firstChild);
+            }
+            if (previewTbodyEl) {
+                while (previewTbodyEl.firstChild) previewTbodyEl.removeChild(previewTbodyEl.firstChild);
+            }
+            if (previewStatusEl) {
+                previewStatusEl.textContent = '';
+                previewStatusEl.classList.add('d-none');
+            }
+            if (previewTableWrapEl) {
+                previewTableWrapEl.classList.remove('d-none');
+            }
+            if (previewFooterEl) {
+                previewFooterEl.classList.add('d-none');
+            }
+            if (previewWrapEl) {
+                previewWrapEl.classList.add('d-none');
+            }
+        }
+
+        function renderVcfPreview() {
+            if (!previewWrapEl || !previewStats) return;
+
+            if (previewBadgesEl) {
+                while (previewBadgesEl.firstChild) previewBadgesEl.removeChild(previewBadgesEl.firstChild);
+
+                const totalBadge = document.createElement('span');
+                totalBadge.className = 'badge-table success';
+                totalBadge.textContent = previewStats.totalValidCount + ' ' + (previewStats.totalValidCount === 1 ? 'contact' : 'contacts');
+                previewBadgesEl.appendChild(totalBadge);
+
+                if (previewStats.namelessCount > 0) {
+                    const namelessBadge = document.createElement('span');
+                    namelessBadge.className = 'badge-table pending';
+                    namelessBadge.textContent = previewStats.namelessCount + ' without name';
+                    previewBadgesEl.appendChild(namelessBadge);
+                }
+
+                if (previewStats.blankSkipped > 0) {
+                    const blankBadge = document.createElement('span');
+                    blankBadge.className = 'badge-table';
+                    blankBadge.textContent = previewStats.blankSkipped + ' empty skipped';
+                    previewBadgesEl.appendChild(blankBadge);
+                }
+
+                if (previewStats.exceedsMaxRows) {
+                    const capBadge = document.createElement('span');
+                    capBadge.className = 'badge-table failed';
+                    capBadge.textContent = 'Exceeds ' + PREVIEW_MAX_ROWS + ' limit';
+                    previewBadgesEl.appendChild(capBadge);
+                }
+            }
+
+            if (previewNamelessToggleBtn) {
+                const showToggle = previewStats.namelessCount > 0;
+                previewNamelessToggleBtn.classList.toggle('d-none', !showToggle);
+                previewNamelessToggleBtn.classList.toggle('active', previewNamelessOnly);
+                previewNamelessToggleBtn.setAttribute('aria-pressed', previewNamelessOnly ? 'true' : 'false');
+            }
+
+            if (previewTbodyEl) {
+                while (previewTbodyEl.firstChild) previewTbodyEl.removeChild(previewTbodyEl.firstChild);
+            }
+
+            if (previewContacts.length === 0) {
+                if (previewStatusEl) {
+                    previewStatusEl.textContent = 'No contacts found in this .vcf file.';
+                    previewStatusEl.classList.remove('d-none');
+                }
+                if (previewTableWrapEl) previewTableWrapEl.classList.add('d-none');
+                if (previewFooterEl) previewFooterEl.classList.add('d-none');
+                return;
+            }
+
+            const query = previewSearchEl ? previewSearchEl.value.trim().toLowerCase() : '';
+            const filtered = previewContacts.filter(function (item) {
+                if (previewNamelessOnly && !item.isAutoNamed) return false;
+                if (query && item.searchText.indexOf(query) === -1) return false;
+                return true;
+            });
+
+            if (!filtered.length) {
+                if (previewStatusEl) {
+                    previewStatusEl.textContent = 'No preview contacts match your filter.';
+                    previewStatusEl.classList.remove('d-none');
+                }
+                if (previewTableWrapEl) previewTableWrapEl.classList.add('d-none');
+                if (previewFooterEl) previewFooterEl.classList.add('d-none');
+                return;
+            }
+
+            if (previewStatusEl) previewStatusEl.classList.add('d-none');
+            if (previewTableWrapEl) previewTableWrapEl.classList.remove('d-none');
+
+            const totalFiltered = filtered.length;
+            const totalPages = Math.max(1, Math.ceil(totalFiltered / PREVIEW_PAGE_SIZE));
+            if (previewPage > totalPages) previewPage = totalPages;
+            if (previewPage < 1) previewPage = 1;
+
+            const startIdx = (previewPage - 1) * PREVIEW_PAGE_SIZE;
+            const endIdx = Math.min(startIdx + PREVIEW_PAGE_SIZE, totalFiltered);
+            const slice = filtered.slice(startIdx, endIdx);
+
+            if (previewTbodyEl) {
+                slice.forEach(function (item) {
+                    const tr = document.createElement('tr');
+
+                    const rowTd = document.createElement('td');
+                    rowTd.className = 'text-muted-green';
+                    rowTd.textContent = String(item.row);
+                    tr.appendChild(rowTd);
+
+                    const nameTd = document.createElement('td');
+                    const nameLine = document.createElement('div');
+                    nameLine.className = 'd-flex align-items-center gap-1 flex-wrap';
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = 'fw-semibold text-main';
+                    nameSpan.textContent = item.fullName;
+                    nameLine.appendChild(nameSpan);
+
+                    if (item.isAutoNamed) {
+                        const autoBadge = document.createElement('span');
+                        autoBadge.className = 'ppn-preview-auto-badge';
+                        autoBadge.textContent = 'Auto-named';
+                        nameLine.appendChild(autoBadge);
+                    }
+                    nameTd.appendChild(nameLine);
+
+                    if (item.subtitle) {
+                        const subDiv = document.createElement('div');
+                        subDiv.className = 'table-user-sub';
+                        subDiv.textContent = item.subtitle;
+                        nameTd.appendChild(subDiv);
+                    }
+                    tr.appendChild(nameTd);
+
+                    const phoneTd = document.createElement('td');
+                    if (item.phone) {
+                        const phoneSpan = document.createElement('span');
+                        phoneSpan.textContent = item.phone;
+                        phoneTd.appendChild(phoneSpan);
+                        if (item.phoneCount > 1) {
+                            const extraPhone = document.createElement('span');
+                            extraPhone.className = 'text-muted-green ms-1';
+                            extraPhone.textContent = '+' + (item.phoneCount - 1);
+                            phoneTd.appendChild(extraPhone);
+                        }
+                    } else {
+                        const emptyPhone = document.createElement('span');
+                        emptyPhone.className = 'text-muted-green';
+                        emptyPhone.textContent = '\u2014';
+                        phoneTd.appendChild(emptyPhone);
+                    }
+                    tr.appendChild(phoneTd);
+
+                    const emailTd = document.createElement('td');
+                    if (item.email) {
+                        const emailSpan = document.createElement('span');
+                        emailSpan.textContent = item.email;
+                        emailTd.appendChild(emailSpan);
+                        if (item.emailCount > 1) {
+                            const extraEmail = document.createElement('span');
+                            extraEmail.className = 'text-muted-green ms-1';
+                            extraEmail.textContent = '+' + (item.emailCount - 1);
+                            emailTd.appendChild(extraEmail);
+                        }
+                    } else {
+                        const emptyEmail = document.createElement('span');
+                        emptyEmail.className = 'text-muted-green';
+                        emptyEmail.textContent = '\u2014';
+                        emailTd.appendChild(emptyEmail);
+                    }
+                    tr.appendChild(emailTd);
+
+                    previewTbodyEl.appendChild(tr);
+                });
+            }
+
+            if (previewFooterEl) {
+                previewFooterEl.classList.remove('d-none');
+            }
+            if (previewRangeEl) {
+                previewRangeEl.textContent = 'Showing ' + (startIdx + 1) + '\u2013' + endIdx + ' of ' + totalFiltered
+                    + (query || previewNamelessOnly ? ' matching' : '');
+            }
+            if (previewPrevBtn) {
+                previewPrevBtn.disabled = previewPage <= 1;
+            }
+            if (previewNextBtn) {
+                previewNextBtn.disabled = previewPage >= totalPages;
+            }
+        }
+
+        function loadVcfPreview(file) {
+            if (!previewWrapEl) return;
+            if (!file || !isVcfFile(file)) {
+                clearVcfPreview();
+                return;
+            }
+
+            const seq = ++previewSeq;
+            previewContacts = [];
+            previewStats = null;
+            previewPage = 1;
+            previewNamelessOnly = false;
+            if (previewSearchEl) previewSearchEl.value = '';
+            if (previewBadgesEl) {
+                while (previewBadgesEl.firstChild) previewBadgesEl.removeChild(previewBadgesEl.firstChild);
+            }
+            if (previewTbodyEl) {
+                while (previewTbodyEl.firstChild) previewTbodyEl.removeChild(previewTbodyEl.firstChild);
+            }
+            if (previewNamelessToggleBtn) {
+                previewNamelessToggleBtn.classList.add('d-none');
+                previewNamelessToggleBtn.classList.remove('active');
+                previewNamelessToggleBtn.setAttribute('aria-pressed', 'false');
+            }
+            if (previewTableWrapEl) previewTableWrapEl.classList.add('d-none');
+            if (previewFooterEl) previewFooterEl.classList.add('d-none');
+            if (previewStatusEl) {
+                previewStatusEl.textContent = 'Reading vCard file...';
+                previewStatusEl.classList.remove('d-none');
+            }
+            previewWrapEl.classList.remove('d-none');
+
+            setTimeout(async function () {
+                if (seq !== previewSeq) return;
+                try {
+                    const result = await parseVcfFileForPreview(file);
+                    if (seq !== previewSeq) return;
+                    previewContacts = result.contacts;
+                    previewStats = result;
+                    renderVcfPreview();
+                } catch (err) {
+                    if (seq !== previewSeq) return;
+                    if (previewStatusEl) {
+                        previewStatusEl.textContent = 'Unable to preview this .vcf file.';
+                        previewStatusEl.classList.remove('d-none');
+                    }
+                    if (previewTableWrapEl) previewTableWrapEl.classList.add('d-none');
+                    if (previewFooterEl) previewFooterEl.classList.add('d-none');
+                }
+            }, 0);
+        }
+
+        if (previewSearchEl) {
+            previewSearchEl.addEventListener('input', function () {
+                previewPage = 1;
+                renderVcfPreview();
+            });
+            previewSearchEl.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                }
+            });
+        }
+
+        if (previewNamelessToggleBtn) {
+            previewNamelessToggleBtn.addEventListener('click', function () {
+                previewNamelessOnly = !previewNamelessOnly;
+                previewPage = 1;
+                renderVcfPreview();
+            });
+        }
+
+        if (previewPrevBtn) {
+            previewPrevBtn.addEventListener('click', function () {
+                if (previewPage > 1) {
+                    previewPage--;
+                    renderVcfPreview();
+                }
+            });
+        }
+
+        if (previewNextBtn) {
+            previewNextBtn.addEventListener('click', function () {
+                if (!previewStats) return;
+                previewPage++;
+                renderVcfPreview();
+            });
+        }
 
         async function refreshImportOptions() {
             const [circles, tags] = await Promise.all([fetchCircles(), fetchTags()]);
@@ -1945,8 +2784,10 @@ document.addEventListener('DOMContentLoaded', function () {
         function chooseChunkSize(total) {
             if (total <= 20) return 1;
             if (total <= 80) return 3;
-            if (total <= 250) return 8;
-            return 25;
+            if (total <= 250) return 10;
+            if (total <= 1000) return 25;
+            if (total <= 3000) return 50;
+            return 100;
         }
 
         function updateImportProgress(processed, total, stats, customLabel) {
@@ -2168,6 +3009,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     ? importFileInput.files[0]
                     : null;
                 resetImportResults();
+                loadVcfPreview(selectedImportFile);
             });
         }
 
@@ -2176,6 +3018,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
                     selectedImportFile = event.dataTransfer.files[0];
                     resetImportResults();
+                    loadVcfPreview(selectedImportFile);
                 }
             });
         }
@@ -2193,6 +3036,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 while (importDropzoneList.firstChild) importDropzoneList.removeChild(importDropzoneList.firstChild);
             }
             resetImportResults();
+            clearVcfPreview();
             refreshImportOptions();
         });
 
@@ -2350,6 +3194,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     if (importDropzoneList) {
                         while (importDropzoneList.firstChild) importDropzoneList.removeChild(importDropzoneList.firstChild);
                     }
+                    clearVcfPreview();
                 }
 
                 const changedCount = aggregate.imported_count + aggregate.updated_count;
@@ -2414,10 +3259,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const contactsPageAlertEl = document.getElementById('contacts-page-alert');
     const defaultAvatar = contactsPageEl.dataset.defaultAvatar || '/assets/images/default-avatar.svg';
 
-    const PER_PAGE_OPTIONS = [6, 9, 12, 24, 48];
+    const PER_PAGE_OPTIONS = [10, 20, 50, 100];
     const PER_PAGE_STORAGE_KEY = 'ppn_contacts_per_page';
-    const parsedDefaultPerPage = parseInt(contactsPageEl.dataset.defaultPerPage || '9', 10);
-    const defaultPerPage = PER_PAGE_OPTIONS.includes(parsedDefaultPerPage) ? parsedDefaultPerPage : 9;
+    const parsedDefaultPerPage = parseInt(contactsPageEl.dataset.defaultPerPage || '10', 10);
+    const defaultPerPage = PER_PAGE_OPTIONS.includes(parsedDefaultPerPage) ? parsedDefaultPerPage : 10;
 
     let currentPage = 1;
     let perPage = defaultPerPage;
@@ -2528,8 +3373,9 @@ document.addEventListener('DOMContentLoaded', function () {
     function createQuickActionLink(href, iconClass, title, external) {
         const a = document.createElement('a');
         a.href = href;
-        a.className = 'btn-custom btn-custom-light btn-custom-sm';
+        a.className = 'table-btn-action';
         a.title = title;
+        a.setAttribute('aria-label', title);
         if (external) {
             a.target = '_blank';
             a.rel = 'noopener';
@@ -2538,6 +3384,40 @@ document.addEventListener('DOMContentLoaded', function () {
         i.className = 'bi ' + iconClass;
         a.appendChild(i);
         return a;
+    }
+
+    function appendPillWithOverflow(cell, items, maxVisible, buildPillFn) {
+        if (!items || !items.length) {
+            const empty = document.createElement('span');
+            empty.className = 'text-muted-green small';
+            empty.textContent = '\u2014';
+            cell.appendChild(empty);
+            return;
+        }
+
+        const wrap = document.createElement('div');
+        wrap.className = 'd-flex flex-wrap gap-1';
+
+        items.slice(0, maxVisible).forEach(function (item) {
+            wrap.appendChild(buildPillFn(item));
+        });
+
+        if (items.length > maxVisible) {
+            const remaining = items.slice(maxVisible);
+            const extra = document.createElement('span');
+            extra.className = 'badge-table';
+            extra.textContent = '+' + remaining.length;
+            const remainingNames = remaining
+                .map(function (item) { return item && item.name ? item.name : ''; })
+                .filter(Boolean)
+                .join(', ');
+            if (remainingNames) {
+                extra.title = remainingNames;
+            }
+            wrap.appendChild(extra);
+        }
+
+        cell.appendChild(wrap);
     }
 
     function renderContacts(contacts, pagination) {
@@ -2550,16 +3430,19 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         if (!contacts.length) {
-            const col = document.createElement('div');
-            col.className = 'col-12';
-            const empty = document.createElement('div');
-            empty.className = 'card border-light shadow-sm p-5 text-center';
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 6;
+            td.className = 'text-center py-5 text-wrap';
+
             const title = document.createElement('h5');
             title.className = 'mb-2';
             title.textContent = 'No contacts found';
+
             const desc = document.createElement('p');
             desc.className = 'text-muted-green mb-3';
             desc.textContent = 'Add your first contact or adjust your search and filters.';
+
             const btnWrap = document.createElement('div');
             const addBtn = document.createElement('button');
             addBtn.type = 'button';
@@ -2568,154 +3451,190 @@ document.addEventListener('DOMContentLoaded', function () {
             addBtn.setAttribute('data-mode', 'create');
             addBtn.textContent = 'New Contact';
             btnWrap.appendChild(addBtn);
-            empty.appendChild(title);
-            empty.appendChild(desc);
-            empty.appendChild(btnWrap);
-            col.appendChild(empty);
-            contactsListEl.appendChild(col);
+
+            td.appendChild(title);
+            td.appendChild(desc);
+            td.appendChild(btnWrap);
+            tr.appendChild(td);
+            contactsListEl.appendChild(tr);
             renderPagination(null);
             return;
         }
 
         contacts.forEach(function (contact) {
-            const col = document.createElement('div');
-            col.className = 'col-md-6 col-xl-4';
+            const tr = document.createElement('tr');
 
-            const card = document.createElement('div');
-            card.className = 'card border-light shadow-sm h-100';
-
-            const body = document.createElement('div');
-            body.className = 'card-body p-4 d-flex flex-column justify-content-between gap-3';
-
-            // Top identity row
-            const top = document.createElement('div');
-            top.className = 'd-flex align-items-start gap-3';
+            // 1. Contact (Avatar, Name, Role/Company)
+            const userTd = document.createElement('td');
+            const userCell = document.createElement('div');
+            userCell.className = 'table-user-cell';
 
             const img = document.createElement('img');
             img.src = contact.photo_url || defaultAvatar;
-            img.alt = contact.full_name;
-            img.className = 'rounded-circle flex-shrink-0 object-fit-cover border';
-            img.style.width = '52px';
-            img.style.height = '52px';
+            img.alt = contact.full_name || 'Contact';
+            img.className = 'table-user-avatar';
             img.onerror = function () { img.src = defaultAvatar; };
 
-            const info = document.createElement('div');
-            info.className = 'min-w-0 flex-grow-1';
-
-            const nameRow = document.createElement('div');
-            nameRow.className = 'd-flex align-items-center justify-content-between gap-2';
-
-            const nameEl = document.createElement('h6');
-            nameEl.className = 'mb-0 text-main text-truncate';
+            const meta = document.createElement('div');
+            const nameEl = document.createElement('div');
+            nameEl.className = 'table-user-name';
             nameEl.textContent = contact.nickname
                 ? contact.full_name + ' (' + contact.nickname + ')'
-                : contact.full_name;
-            nameRow.appendChild(nameEl);
-
-            info.appendChild(nameRow);
+                : (contact.full_name || 'Unnamed Contact');
 
             const roleParts = [contact.job_title, contact.company].filter(Boolean);
-            if (roleParts.length) {
-                const roleEl = document.createElement('div');
-                roleEl.className = 'text-muted-green small text-truncate';
-                roleEl.textContent = roleParts.join(' · ');
-                info.appendChild(roleEl);
-            }
+            const subEl = document.createElement('div');
+            subEl.className = 'table-user-sub';
+            subEl.textContent = roleParts.length ? roleParts.join(' \u00B7 ') : '\u2014';
 
-            if (contact.addresses && contact.addresses.length) {
-                const firstAddr = contact.addresses[0];
-                const locParts = [firstAddr.city, firstAddr.country].filter(Boolean);
-                const locText = locParts.length ? locParts.join(', ') : (firstAddr.formatted || '');
-                if (locText) {
-                    const locEl = document.createElement('div');
-                    locEl.className = 'text-muted-green small text-truncate mt-1';
-                    locEl.textContent = locText;
-                    info.appendChild(locEl);
+            meta.appendChild(nameEl);
+            meta.appendChild(subEl);
+            userCell.appendChild(img);
+            userCell.appendChild(meta);
+            userTd.appendChild(userCell);
+            tr.appendChild(userTd);
+
+            // 2. Phone & Email
+            const reachTd = document.createElement('td');
+            const primaryPhone = Array.isArray(contact.phones) && contact.phones.length
+                ? (contact.phones.find(function (p) { return p.is_primary; }) || contact.phones[0])
+                : null;
+            const primaryEmail = Array.isArray(contact.emails) && contact.emails.length
+                ? (contact.emails.find(function (e) { return e.is_primary; }) || contact.emails[0])
+                : null;
+
+            if (!primaryPhone && !primaryEmail) {
+                const emptyReach = document.createElement('span');
+                emptyReach.className = 'text-muted-green small';
+                emptyReach.textContent = '\u2014';
+                reachTd.appendChild(emptyReach);
+            } else {
+                if (primaryPhone && primaryPhone.number) {
+                    const phoneDiv = document.createElement('div');
+                    phoneDiv.className = 'small fw-semibold text-main';
+                    phoneDiv.textContent = primaryPhone.number;
+                    reachTd.appendChild(phoneDiv);
+                }
+                if (primaryEmail && primaryEmail.address) {
+                    const emailDiv = document.createElement('div');
+                    emailDiv.className = 'table-user-sub';
+                    emailDiv.textContent = primaryEmail.address;
+                    reachTd.appendChild(emailDiv);
                 }
             }
+            tr.appendChild(reachTd);
 
-            top.appendChild(img);
-            top.appendChild(info);
-            body.appendChild(top);
+            // 3. Location
+            const locTd = document.createElement('td');
+            const firstAddr = Array.isArray(contact.addresses) && contact.addresses.length ? contact.addresses[0] : null;
+            const locParts = firstAddr ? [firstAddr.city, firstAddr.country].filter(Boolean) : [];
+            const locText = locParts.length ? locParts.join(', ') : (firstAddr && firstAddr.formatted ? firstAddr.formatted : '');
+            if (locText) {
+                const locSpan = document.createElement('span');
+                locSpan.className = 'small text-main';
+                locSpan.textContent = locText;
+                locTd.appendChild(locSpan);
+            } else {
+                const emptyLoc = document.createElement('span');
+                emptyLoc.className = 'text-muted-green small';
+                emptyLoc.textContent = '\u2014';
+                locTd.appendChild(emptyLoc);
+            }
+            tr.appendChild(locTd);
 
-            // Circles & Tags chips
-            if ((contact.circles && contact.circles.length) || (contact.tags && contact.tags.length)) {
-                const badgesWrap = document.createElement('div');
-                badgesWrap.className = 'd-flex flex-wrap gap-1';
+            // 4. Circles
+            const circlesTd = document.createElement('td');
+            appendPillWithOverflow(circlesTd, contact.circles || [], 2, function (circle) {
+                const pill = document.createElement('span');
+                pill.className = 'badge-table d-inline-flex align-items-center gap-1';
+                const dot = document.createElement('span');
+                dot.className = 'legend-dot';
+                dot.style.backgroundColor = circle.color || '#072F1F';
+                const label = document.createElement('span');
+                label.textContent = circle.name;
+                pill.appendChild(dot);
+                pill.appendChild(label);
+                return pill;
+            });
+            tr.appendChild(circlesTd);
 
-                (contact.circles || []).forEach(function (circle) {
-                    const pill = document.createElement('span');
-                    pill.className = 'badge-table d-inline-flex align-items-center gap-1';
-                    const dot = document.createElement('span');
-                    dot.className = 'legend-dot';
-                    dot.style.backgroundColor = circle.color || '#072F1F';
-                    const label = document.createElement('span');
-                    label.textContent = circle.name;
-                    pill.appendChild(dot);
-                    pill.appendChild(label);
-                    badgesWrap.appendChild(pill);
-                });
+            // 5. Tags
+            const tagsTd = document.createElement('td');
+            appendPillWithOverflow(tagsTd, contact.tags || [], 2, function (tag) {
+                const tagColor = (tag.color || '#072F1F').toUpperCase();
+                const pill = document.createElement('span');
+                pill.className = 'badge-table';
+                pill.style.backgroundColor = tagColor;
+                pill.style.color = getContrastTextColor(tagColor);
+                pill.textContent = tag.name;
+                return pill;
+            });
+            tr.appendChild(tagsTd);
 
-                (contact.tags || []).forEach(function (tag) {
-                    const tagColor = (tag.color || '#072F1F').toUpperCase();
-                    const pill = document.createElement('span');
-                    pill.className = 'badge-table';
-                    pill.style.backgroundColor = tagColor;
-                    pill.style.color = getContrastTextColor(tagColor);
-                    pill.textContent = tag.name;
-                    badgesWrap.appendChild(pill);
-                });
+            // 6. Actions
+            const actionsTd = document.createElement('td');
+            const actionsWrap = document.createElement('div');
+            actionsWrap.className = 'd-flex align-items-center justify-content-end gap-1';
 
-                body.appendChild(badgesWrap);
+            const qa = contact.quick_actions || {};
+            let hasQuickAction = false;
+            if (qa.tel) {
+                actionsWrap.appendChild(createQuickActionLink(qa.tel, 'bi-telephone', 'Call', false));
+                hasQuickAction = true;
+            }
+            if (qa.whatsapp) {
+                actionsWrap.appendChild(createQuickActionLink(qa.whatsapp, 'bi-whatsapp', 'WhatsApp', true));
+                hasQuickAction = true;
+            }
+            if (qa.mailto) {
+                actionsWrap.appendChild(createQuickActionLink(qa.mailto, 'bi-envelope', 'Email', false));
+                hasQuickAction = true;
+            }
+            if (qa.maps) {
+                actionsWrap.appendChild(createQuickActionLink(qa.maps, 'bi-geo-alt', 'Open Map', true));
+                hasQuickAction = true;
             }
 
-            // Bottom Actions row
-            const footer = document.createElement('div');
-            footer.className = 'd-flex align-items-center justify-content-between gap-2 pt-2 border-top';
+            if (hasQuickAction) {
+                const divider = document.createElement('span');
+                divider.className = 'contacts-action-divider';
+                divider.setAttribute('aria-hidden', 'true');
+                actionsWrap.appendChild(divider);
+            }
 
-            const quickWrap = document.createElement('div');
-            quickWrap.className = 'd-flex align-items-center gap-1';
-            const qa = contact.quick_actions || {};
-            if (qa.tel) quickWrap.appendChild(createQuickActionLink(qa.tel, 'bi-telephone', 'Call', false));
-            if (qa.whatsapp) quickWrap.appendChild(createQuickActionLink(qa.whatsapp, 'bi-whatsapp', 'WhatsApp', true));
-            if (qa.mailto) quickWrap.appendChild(createQuickActionLink(qa.mailto, 'bi-envelope', 'Email', false));
-            if (qa.maps) quickWrap.appendChild(createQuickActionLink(qa.maps, 'bi-geo-alt', 'Open Map', true));
-
-            const manageWrap = document.createElement('div');
-            manageWrap.className = 'd-flex align-items-center gap-1 ms-auto';
+            const contactLabel = contact.full_name || 'contact';
 
             const editBtn = document.createElement('button');
             editBtn.type = 'button';
-            editBtn.className = 'btn-custom btn-custom-light btn-custom-sm';
+            editBtn.className = 'table-btn-action';
             editBtn.setAttribute('data-edit-contact-id', String(contact.id));
+            editBtn.title = 'Edit contact';
+            editBtn.setAttribute('aria-label', 'Edit ' + contactLabel);
             const editIcon = document.createElement('i');
             editIcon.className = 'bi bi-pencil';
             editBtn.appendChild(editIcon);
-            editBtn.appendChild(document.createTextNode(' Edit'));
 
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
-            delBtn.className = 'btn-custom btn-custom-light btn-custom-sm text-danger';
+            delBtn.className = 'table-btn-action delete';
+            delBtn.title = 'Delete contact';
+            delBtn.setAttribute('aria-label', 'Delete ' + contactLabel);
             delBtn.setAttribute('data-confirm-delete', 'true');
             delBtn.setAttribute('data-confirm-action', '#');
             delBtn.setAttribute('data-api-delete-url', '/api/v1/contacts/' + contact.id);
             delBtn.setAttribute('data-api-delete-kind', 'contact');
             delBtn.setAttribute('data-confirm-title', 'Delete Contact');
-            delBtn.setAttribute('data-confirm-message', 'Are you sure you want to delete "' + contact.full_name + '"?');
+            delBtn.setAttribute('data-confirm-message', 'Are you sure you want to delete "' + contactLabel + '"?');
             const delIcon = document.createElement('i');
             delIcon.className = 'bi bi-trash';
             delBtn.appendChild(delIcon);
 
-            manageWrap.appendChild(editBtn);
-            manageWrap.appendChild(delBtn);
+            actionsWrap.appendChild(editBtn);
+            actionsWrap.appendChild(delBtn);
+            actionsTd.appendChild(actionsWrap);
+            tr.appendChild(actionsTd);
 
-            footer.appendChild(quickWrap);
-            footer.appendChild(manageWrap);
-            body.appendChild(footer);
-
-            card.appendChild(body);
-            col.appendChild(card);
-            contactsListEl.appendChild(col);
+            contactsListEl.appendChild(tr);
         });
 
         renderPagination(pagination);

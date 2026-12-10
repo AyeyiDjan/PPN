@@ -174,7 +174,7 @@ class ContactImportController extends Controller
     {
         $validated = $request->validate([
             'offset' => ['required', 'integer', 'min:0'],
-            'limit' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $chunk = $this->importService->processBatchChunk(

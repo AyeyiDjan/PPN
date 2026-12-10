@@ -17,7 +17,7 @@ use ZipArchive;
 
 class ContactImportService
 {
-    private const MAX_ROWS = 1000;
+    private const MAX_ROWS = 10000;
 
     private const VALIDATION_ROWS = 500;
 
@@ -503,7 +503,7 @@ class ContactImportService
         $totalRows = count($entries);
 
         $safeOffset = max(0, $offset);
-        $safeLimit = max(1, min(50, $limit));
+        $safeLimit = max(1, min(100, $limit));
         $slice = array_slice($entries, $safeOffset, $safeLimit);
 
         $importedCount = 0;
@@ -633,16 +633,30 @@ class ContactImportService
         $entries = [];
 
         if ($extension === 'vcf') {
-            $raw = file_get_contents($file->getRealPath());
-            if ($raw === false) {
+            $realPath = $file->getRealPath();
+            if ($realPath === false) {
                 throw new RuntimeException('Unable to read the uploaded .vcf file.');
             }
 
-            $cards = $this->parseVcfCards($raw);
+            $cards = $this->parseVcfFile($realPath);
             $totalCards = 0;
 
             foreach ($cards as $index => $card) {
                 $cardNumber = $index + 1;
+
+                $prepared = $this->normalizeVcfCard(
+                    $card,
+                    $cardNumber,
+                    $circlesByLookup,
+                    $tagsByLookup,
+                    $normalizedOptions['default_circle_id'],
+                    $normalizedOptions['default_tag_id']
+                );
+
+                if (! empty($prepared['skip_blank'])) {
+                    continue;
+                }
+
                 $totalCards++;
 
                 if ($totalCards > self::MAX_ROWS) {
@@ -654,15 +668,6 @@ class ContactImportService
                     ];
                     break;
                 }
-
-                $prepared = $this->normalizeVcfCard(
-                    $card,
-                    $cardNumber,
-                    $circlesByLookup,
-                    $tagsByLookup,
-                    $normalizedOptions['default_circle_id'],
-                    $normalizedOptions['default_tag_id']
-                );
 
                 if ($prepared['error'] !== null) {
                     $entries[] = [
@@ -1877,25 +1882,30 @@ class ContactImportService
     }
 
     /**
+     * Stream a .vcf file line-by-line without buffering binary blobs or hitting PCRE backtrack limits.
+     *
      * @return list<array{properties: list<array{group: string, name: string, types: list<string>, is_pref: bool, raw: string}>, group_labels: array<string, string>}>
      */
-    private function parseVcfCards(string $raw): array
+    private function parseVcfFile(string $filePath): array
     {
-        if (str_starts_with($raw, "\xEF\xBB\xBF")) {
-            $raw = substr($raw, 3);
-        }
-
-        $raw = str_replace(["\r\n", "\r"], "\n", $raw);
-
-        if (preg_match_all('/BEGIN:VCARD\b(.*?)END:VCARD/is', $raw, $matches) !== false && $matches[1] !== []) {
-            $blocks = $matches[1];
-        } else {
-            return [];
+        $handle = @fopen($filePath, 'rb');
+        if ($handle === false) {
+            throw new RuntimeException('Unable to read the uploaded .vcf file.');
         }
 
         $cards = [];
-        foreach ($blocks as $block) {
-            $lines = $this->unfoldVcfLines($block);
+        $inCard = false;
+        $currentLines = [];
+        $skipBinaryContinuation = false;
+        $buffer = '';
+        $isFirstChunk = true;
+
+        $flushCard = function () use (&$cards, &$inCard, &$currentLines, &$skipBinaryContinuation): void {
+            if (! $inCard) {
+                return;
+            }
+
+            $lines = $this->unfoldVcfLines($currentLines);
             $properties = [];
             $groupLabels = [];
 
@@ -1934,17 +1944,140 @@ class ContactImportService
                 'properties' => $properties,
                 'group_labels' => $groupLabels,
             ];
+
+            $inCard = false;
+            $currentLines = [];
+            $skipBinaryContinuation = false;
+        };
+
+        $processLine = function (string $line) use (
+            &$inCard,
+            &$currentLines,
+            &$skipBinaryContinuation,
+            $flushCard
+        ): void {
+            $upperTrimmed = strtoupper(trim($line));
+
+            if (! $inCard) {
+                if ($upperTrimmed === 'BEGIN:VCARD') {
+                    $inCard = true;
+                    $currentLines = [];
+                    $skipBinaryContinuation = false;
+                }
+
+                return;
+            }
+
+            if ($upperTrimmed === 'END:VCARD') {
+                $flushCard();
+
+                return;
+            }
+
+            if ($upperTrimmed === 'BEGIN:VCARD') {
+                $flushCard();
+                $inCard = true;
+                $currentLines = [];
+                $skipBinaryContinuation = false;
+
+                return;
+            }
+
+            if ($skipBinaryContinuation) {
+                if ($line !== '' && ($line[0] === ' ' || $line[0] === "\t")) {
+                    return;
+                }
+                if (trim($line) === '') {
+                    $skipBinaryContinuation = false;
+
+                    return;
+                }
+                if ($this->findFirstUnquotedChar($line, ':') === null) {
+                    return;
+                }
+                $skipBinaryContinuation = false;
+            }
+
+            $colonPos = $this->findFirstUnquotedChar($line, ':');
+            if ($colonPos !== null) {
+                $header = substr($line, 0, $colonPos);
+                $semiPos = $this->findFirstUnquotedChar($header, ';');
+                $namePart = trim($semiPos !== null ? substr($header, 0, $semiPos) : $header);
+                if (str_contains($namePart, '.')) {
+                    [, $namePart] = explode('.', $namePart, 2);
+                    $namePart = trim($namePart);
+                }
+                if (in_array(strtoupper($namePart), ['PHOTO', 'SOUND', 'KEY', 'LOGO'], true)) {
+                    $skipBinaryContinuation = true;
+
+                    return;
+                }
+            }
+
+            $currentLines[] = $line;
+        };
+
+        try {
+            while (! feof($handle)) {
+                $chunk = fread($handle, 65536);
+                if ($chunk === false) {
+                    throw new RuntimeException('Unable to read the uploaded .vcf file.');
+                }
+
+                if ($isFirstChunk) {
+                    $isFirstChunk = false;
+                    if (str_starts_with($chunk, "\xEF\xBB\xBF")) {
+                        $chunk = substr($chunk, 3);
+                    }
+                }
+
+                $buffer .= $chunk;
+
+                if (! feof($handle)) {
+                    $carry = '';
+                    if ($buffer !== '' && str_ends_with($buffer, "\r")) {
+                        $carry = "\r";
+                        $buffer = substr($buffer, 0, -1);
+                    }
+
+                    $parts = explode("\n", str_replace(["\r\n", "\r"], "\n", $buffer));
+                    if (count($parts) <= 1) {
+                        $buffer .= $carry;
+                        continue;
+                    }
+
+                    $buffer = array_pop($parts).$carry;
+                    $linesToProcess = $parts;
+                } else {
+                    $linesToProcess = $buffer !== ''
+                        ? explode("\n", str_replace(["\r\n", "\r"], "\n", $buffer))
+                        : [];
+                    $buffer = '';
+                }
+
+                foreach ($linesToProcess as $line) {
+                    $processLine($line);
+                }
+            }
+
+            if ($buffer !== '') {
+                foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $buffer)) as $line) {
+                    $processLine($line);
+                }
+            }
+        } finally {
+            fclose($handle);
         }
 
         return $cards;
     }
 
     /**
+     * @param  list<string>  $rawLines
      * @return list<string>
      */
-    private function unfoldVcfLines(string $block): array
+    private function unfoldVcfLines(array $rawLines): array
     {
-        $rawLines = explode("\n", $block);
         $unfolded = [];
         $inQpContinuation = false;
 
@@ -2144,11 +2277,18 @@ class ContactImportService
         ]);
     }
 
+    private function trimVcfString(string $value): string
+    {
+        $trimmed = preg_replace('/^[\s\x{00A0}\x{200B}\x{FEFF}]+|[\s\x{00A0}\x{200B}\x{FEFF}]+$/u', '', $value);
+
+        return $trimmed !== null ? $trimmed : trim($value);
+    }
+
     /**
      * @param  array{properties: list<array{group: string, name: string, types: list<string>, is_pref: bool, raw: string}>, group_labels: array<string, string>}  $card
      * @param  array<string, Circle>  $circlesByLookup
      * @param  array<string, Tag>  $tagsByLookup
-     * @return array{error: ?string, full_name: ?string, primary_email: ?string, create_payload: array<string, mixed>, update_payload: array<string, mixed>}
+     * @return array{skip_blank?: bool, error: ?string, full_name: ?string, primary_email: ?string, create_payload: array<string, mixed>, update_payload: array<string, mixed>}
      */
     private function normalizeVcfCard(
         array $card,
@@ -2185,28 +2325,31 @@ class ContactImportService
             switch ($name) {
                 case 'FN':
                     if ($fn === '') {
-                        $fn = trim($this->unescapeVcfText($raw));
+                        $fn = $this->trimVcfString($this->unescapeVcfText($raw));
                     }
                     break;
 
                 case 'N':
                     if ($structuredName === '') {
                         $parts = $this->splitVcfEscaped($raw, ';');
-                        $ordered = array_values(array_filter([
-                            $parts[3] ?? '',
-                            $parts[1] ?? '',
-                            $parts[2] ?? '',
-                            $parts[0] ?? '',
-                            $parts[4] ?? '',
-                        ], static fn (string $v): bool => $v !== ''));
-                        $structuredName = implode(' ', $ordered);
+                        $ordered = array_values(array_filter(array_map(
+                            fn (string $v): string => $this->trimVcfString($v),
+                            [
+                                $parts[3] ?? '',
+                                $parts[1] ?? '',
+                                $parts[2] ?? '',
+                                $parts[0] ?? '',
+                                $parts[4] ?? '',
+                            ]
+                        ), static fn (string $v): bool => $v !== ''));
+                        $structuredName = $this->trimVcfString(implode(' ', $ordered));
                     }
                     break;
 
                 case 'NICKNAME':
                     if ($nickname === null) {
                         $nickParts = $this->splitVcfEscaped($raw, ',');
-                        $firstNick = $nickParts[0] ?? '';
+                        $firstNick = $this->trimVcfString($nickParts[0] ?? '');
                         if ($firstNick !== '') {
                             $nickname = mb_substr($firstNick, 0, 100);
                         }
@@ -2215,7 +2358,10 @@ class ContactImportService
 
                 case 'ORG':
                     if ($company === null) {
-                        $orgParts = array_values(array_filter($this->splitVcfEscaped($raw, ';')));
+                        $orgParts = array_values(array_filter(array_map(
+                            fn (string $v): string => $this->trimVcfString($v),
+                            $this->splitVcfEscaped($raw, ';')
+                        ), static fn (string $v): bool => $v !== ''));
                         if ($orgParts !== []) {
                             $company = mb_substr($orgParts[0], 0, 150);
                         }
@@ -2224,7 +2370,7 @@ class ContactImportService
 
                 case 'TITLE':
                     if ($jobTitle === null) {
-                        $val = trim($this->unescapeVcfText($raw));
+                        $val = $this->trimVcfString($this->unescapeVcfText($raw));
                         if ($val !== '') {
                             $jobTitle = mb_substr($val, 0, 150);
                         }
@@ -2385,39 +2531,21 @@ class ContactImportService
             }
         }
 
-        $fullName = $fn !== ''
-            ? $fn
-            : ($structuredName !== ''
-                ? $structuredName
-                : ($company ?? ($nickname ?? '')));
-
-        $fullName = trim($fullName);
-        if ($fullName === '') {
-            return [
-                'error' => "Card {$cardNumber}: Full Name is required.",
-                'full_name' => null,
-                'primary_email' => null,
-                'create_payload' => [],
-                'update_payload' => [],
-            ];
-        }
-
-        if (mb_strlen($fullName) > 150) {
-            return [
-                'error' => "Card {$cardNumber}: Full Name must not exceed 150 characters.",
-                'full_name' => $fullName,
-                'primary_email' => null,
-                'create_payload' => [],
-                'update_payload' => [],
-            ];
-        }
-
         if ($phones !== [] && ! collect($phones)->contains('is_primary', true)) {
             $phones[0]['is_primary'] = true;
         }
         if ($emails !== [] && ! collect($emails)->contains('is_primary', true)) {
             $emails[0]['is_primary'] = true;
         }
+
+        $primaryPhone = null;
+        foreach ($phones as $phoneItem) {
+            if ($phoneItem['is_primary']) {
+                $primaryPhone = $phoneItem['number'];
+                break;
+            }
+        }
+        $primaryPhone ??= $phones[0]['number'] ?? null;
 
         $primaryEmail = null;
         foreach ($emails as $emailItem) {
@@ -2427,6 +2555,88 @@ class ContactImportService
             }
         }
         $primaryEmail ??= $emails[0]['address'] ?? null;
+
+        $hasAnyContent = $fn !== ''
+            || $structuredName !== ''
+            || $nickname !== null
+            || $company !== null
+            || $jobTitle !== null
+            || $gender !== null
+            || $birthday !== null
+            || $anniversary !== null
+            || $phones !== []
+            || $emails !== []
+            || $addresses !== []
+            || $socialUrls !== []
+            || $notes !== []
+            || $circleIds !== []
+            || $tagIds !== []
+            || $newTagNames !== [];
+
+        if (! $hasAnyContent) {
+            return [
+                'skip_blank' => true,
+                'error' => null,
+                'full_name' => null,
+                'primary_email' => null,
+                'create_payload' => [],
+                'update_payload' => [],
+            ];
+        }
+
+        $firstAddressLabel = null;
+        if ($addresses !== []) {
+            $firstAddr = $addresses[0];
+            $addrParts = array_values(array_filter([
+                $firstAddr['street'] ?? '',
+                $firstAddr['city'] ?? '',
+                $firstAddr['country'] ?? '',
+            ], static fn (string $v): bool => $v !== ''));
+            if ($addrParts !== []) {
+                $firstAddressLabel = implode(', ', $addrParts);
+            }
+        }
+
+        $firstNoteLine = null;
+        if ($notes !== []) {
+            foreach (preg_split("/\r\n|\n|\r/", $notes[0]) ?: [] as $noteLine) {
+                $cleanNoteLine = $this->trimVcfString($noteLine);
+                if ($cleanNoteLine !== '') {
+                    $firstNoteLine = $cleanNoteLine;
+                    break;
+                }
+            }
+        }
+
+        $candidates = [
+            $fn,
+            $structuredName,
+            $company ?? '',
+            $nickname ?? '',
+            $primaryPhone ?? '',
+            $primaryEmail ?? '',
+            $jobTitle ?? '',
+            $firstAddressLabel ?? '',
+            $socialUrls[0]['url'] ?? '',
+            $firstNoteLine ?? '',
+        ];
+
+        $fullName = '';
+        foreach ($candidates as $candidate) {
+            $cleaned = $this->trimVcfString((string) $candidate);
+            if ($cleaned !== '') {
+                $fullName = $cleaned;
+                break;
+            }
+        }
+
+        if ($fullName === '') {
+            $fullName = 'Unnamed Contact #'.$cardNumber;
+        }
+
+        if (mb_strlen($fullName) > 150) {
+            $fullName = mb_substr($fullName, 0, 150);
+        }
 
         $circleIds = array_values(array_unique($circleIds));
         if ($circleIds === [] && $defaultCircleId !== null) {

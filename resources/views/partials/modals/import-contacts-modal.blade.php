@@ -82,9 +82,58 @@
                 class="d-none" data-dropzone-input>
               <i class="bi bi-file-earmark-arrow-up fs-2 text-muted-green d-block mb-1"></i>
               <div class="fw-semibold text-main small">Drop your .xlsx, .csv, or .vcf file here, or click to browse</div>
-              <div class="text-muted-green small">Template guidance rows are skipped automatically; imported .vcf contacts can be edited anytime afterward</div>
+              <div class="text-muted-green small">Template guidance rows are skipped automatically; .vcf contacts without a name are imported using their phone/email and can be edited anytime afterward</div>
             </div>
             <div class="ppn-file-list mt-2" data-dropzone-list></div>
+
+            <!-- Client-Side vCard (.vcf) Preview -->
+            <div id="import-vcf-preview" class="ppn-import-preview d-none mt-3" aria-live="polite">
+              <div class="ppn-import-preview-header">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                  <div class="fw-bold text-main small d-flex align-items-center gap-2">
+                    <i class="bi bi-person-lines-fill text-forest"></i>
+                    <span>Contacts Preview</span>
+                  </div>
+                  <div id="import-preview-badges" class="d-flex flex-wrap align-items-center gap-1"></div>
+                </div>
+                <div class="ppn-import-preview-toolbar mt-2">
+                  <input type="search" id="import-preview-search" class="form-control-custom ppn-import-preview-search"
+                    placeholder="Search preview by name, phone, email, company..." autocomplete="off">
+                  <button type="button" id="import-preview-nameless-toggle" class="ppn-chip d-none" aria-pressed="false">
+                    <i class="bi bi-tag"></i>
+                    <span>No name only</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="import-preview-status" class="text-muted-green small py-3 px-3 text-center d-none"></div>
+
+              <div class="ppn-import-preview-table-wrap">
+                <table class="table-custom ppn-import-preview-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Contact</th>
+                      <th>Phone</th>
+                      <th>Email</th>
+                    </tr>
+                  </thead>
+                  <tbody id="import-preview-tbody"></tbody>
+                </table>
+              </div>
+
+              <div id="import-preview-footer" class="ppn-import-preview-footer d-none">
+                <span id="import-preview-range" class="table-pagination-info small"></span>
+                <div class="d-flex align-items-center gap-1">
+                  <button type="button" id="import-preview-prev" class="btn-custom btn-custom-light btn-custom-sm">
+                    <i class="bi bi-chevron-left"></i> Prev
+                  </button>
+                  <button type="button" id="import-preview-next" class="btn-custom btn-custom-light btn-custom-sm">
+                    Next <i class="bi bi-chevron-right"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div class="col-md-4">

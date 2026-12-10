@@ -45,6 +45,10 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by(($request->user()?->id ?? 'guest').'|'.$request->ip());
         });
 
+        RateLimiter::for('api-import-chunk', function (Request $request) {
+            return Limit::perMinute(600)->by(($request->user()?->id ?? 'guest').'|'.$request->ip());
+        });
+
         RateLimiter::for('api-health', function (Request $request) {
             return Limit::perMinute(60)->by($request->ip());
         });

@@ -360,6 +360,18 @@ BEGIN:VCARD
 VERSION:3.0
 EMAIL:orphan@example.com
 END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+TEL;TYPE=CELL:+234 800 555 0199
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+FN:Bad Email
+EMAIL:not-an-email
+END:VCARD
 VCF;
 
         $upload = UploadedFile::fake()->createWithContent('apple-contacts.vcf', $vcf);
@@ -370,11 +382,11 @@ VCF;
 
         $resp->assertStatus(201)
             ->assertJsonPath('status', 'success')
-            ->assertJsonPath('data.imported_count', 2)
+            ->assertJsonPath('data.imported_count', 4)
             ->assertJsonPath('data.failed_count', 1)
-            ->assertJsonPath('data.total_rows', 3)
+            ->assertJsonPath('data.total_rows', 5)
             ->assertJsonCount(1, 'data.errors')
-            ->assertJsonPath('data.errors.0.row', 3);
+            ->assertJsonPath('data.errors.0.row', 6);
 
         $ada = Contact::query()->where('full_name', 'Adaeze Okafor')
             ->with(['phones', 'emails', 'addresses', 'socials', 'circles', 'tags'])
@@ -400,6 +412,49 @@ VCF;
         $this->assertNull($chidi->birthday);
         $this->assertSame("Family cousin in London.\nLoves architecture.", $chidi->bio);
         $this->assertSame('+44 7700 900412', $chidi->phones->first()?->number);
+
+        $orphanEmailContact = Contact::query()->where('full_name', 'orphan@example.com')->with(['emails'])->firstOrFail();
+        $this->assertSame('orphan@example.com', $orphanEmailContact->emails->first()?->address);
+
+        $phoneOnlyContact = Contact::query()->where('full_name', '+234 800 555 0199')->with(['phones'])->firstOrFail();
+        $this->assertSame('+234 800 555 0199', $phoneOnlyContact->phones->first()?->number);
+    }
+
+    public function test_vcf_import_supports_batches_larger_than_1000_contacts(): void
+    {
+        Storage::fake('local');
+        $token = $this->signInOwner();
+
+        $cards = [];
+        for ($i = 1; $i <= 1200; $i++) {
+            if ($i % 5 === 0) {
+                $cards[] = "BEGIN:VCARD\nVERSION:3.0\nTEL;TYPE=CELL:+23480000".str_pad((string) $i, 4, '0', STR_PAD_LEFT)."\nEND:VCARD";
+            } else {
+                $cards[] = "BEGIN:VCARD\nVERSION:3.0\nFN:Contact {$i}\nTEL;TYPE=CELL:+23480100".str_pad((string) $i, 4, '0', STR_PAD_LEFT)."\nEND:VCARD";
+            }
+        }
+        $vcf = implode("\n", $cards)."\n";
+
+        $prepare = $this->withToken($token)->post('/api/v1/contacts/import/prepare', [
+            'import_file' => UploadedFile::fake()->createWithContent('large-contacts.vcf', $vcf),
+        ]);
+
+        $prepare->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.total_rows', 1200)
+            ->assertJsonPath('data.valid_count', 1200)
+            ->assertJsonPath('data.failed_count', 0);
+
+        $batchId = $prepare->json('data.batch_id');
+        $this->assertNotEmpty($batchId);
+
+        $this->withToken($token)->postJson("/api/v1/contacts/import/batches/{$batchId}/chunk", [
+            'offset' => 0,
+            'limit' => 100,
+        ])->assertOk()
+            ->assertJsonPath('data.processed_in_chunk', 100)
+            ->assertJsonPath('data.imported_count', 100)
+            ->assertJsonPath('data.done', false);
     }
 
     public function test_vcf_import_supports_default_circle_tag_and_duplicate_modes(): void
@@ -755,6 +810,8 @@ VCF;
             ->assertDontSee('id="import-template-meta"', false)
             ->assertSee('id="import-default-circle"', false)
             ->assertSee('id="import-default-tag"', false)
+            ->assertSee('id="import-vcf-preview"', false)
+            ->assertSee('id="import-preview-tbody"', false)
             ->assertSee('.xlsx,.csv,.vcf', false)
             ->assertSee('/api/v1/contacts/import/template?format=xlsx', false);
 
